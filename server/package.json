@@ -1,0 +1,21 @@
+{
+  "name": "server",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Minimal Express + Postgres backend",
+  "main": "index.js",
+  "scripts": {
+    "start": "node --use-system-ca index.js",
+    "dev": "node --use-system-ca --watch index.js",
+    "db:init": "node db/init.js"
+  },
+  "dependencies": {
+    "bcryptjs": "^2.4.3",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.5",
+    "express": "^4.19.2",
+    "jsonwebtoken": "^9.0.2",
+    "nodemailer": "^10.6.7",
+    "pg": "^8.12.0"
+  }
+}

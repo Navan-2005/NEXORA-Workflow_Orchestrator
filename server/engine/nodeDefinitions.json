@@ -1,0 +1,185 @@
+[
+	{
+		"type": "trigger",
+		"label": "Manual Trigger",
+		"color": "#27ae60",
+		"trigger": true,
+		"inputs": 0,
+		"outputs": ["main"],
+		"params": {},
+		"fields": []
+	},
+	{
+		"type": "webhook",
+		"label": "Webhook",
+		"color": "#2980b9",
+		"trigger": true,
+		"inputs": 0,
+		"outputs": ["main"],
+		"params": { "sampleData": "{\"message\": \"hello\"}" },
+		"fields": [{ "name": "sampleData", "label": "Test data (JSON object or array)", "type": "textarea" }]
+	},
+	{
+		"type": "http",
+		"label": "HTTP Request",
+		"color": "#8e44ad",
+		"inputs": 1,
+		"outputs": ["main"],
+		"params": { "method": "GET", "url": "", "headers": [], "body": "", "timeout": 30 },
+		"fields": [
+			{ "name": "method", "label": "Method", "type": "select", "options": ["GET", "POST", "PUT", "PATCH", "DELETE"] },
+			{ "name": "url", "label": "URL", "type": "text", "placeholder": "https://example.com/api" },
+			{ "name": "headers", "label": "Headers", "type": "keyvalue" },
+			{ "name": "body", "label": "Body", "description": "JSON. Ignored for GET.", "type": "textarea", "rows": 5 },
+			{ "name": "timeout", "label": "Timeout (seconds)", "description": "From 1 to 60.", "type": "text" }
+		]
+	},
+	{
+		"type": "code",
+		"label": "Code",
+		"color": "#e67e22",
+		"inputs": 1,
+		"outputs": ["main"],
+		"params": { "code": "return items;" },
+		"fields": [{ "name": "code", "label": "JavaScript (use items, return items)", "type": "textarea" }]
+	},
+	{
+		"type": "if",
+		"label": "IF",
+		"color": "#16a085",
+		"inputs": 1,
+		"outputs": ["true", "false"],
+		"params": { "value1": "{{ $json.value }}", "operator": "equals", "value2": "" },
+		"fields": [
+			{ "name": "value1", "label": "Value 1", "type": "text" },
+			{
+				"name": "operator",
+				"label": "Operator",
+				"type": "select",
+				"options": ["equals", "notEquals", "contains", "greaterThan", "lessThan", "isEmpty", "exists"]
+			},
+			{ "name": "value2", "label": "Value 2", "type": "text" }
+		]
+	},
+	{
+		"type": "email",
+		"label": "Send Email",
+		"color": "#c0392b",
+		"inputs": 1,
+		"outputs": ["main"],
+		"params": { "credential": "", "from": "", "to": "", "subject": "", "body": "" },
+		"fields": [
+			{
+				"name": "credential",
+				"label": "SMTP credential",
+				"type": "credential",
+				"credentialType": "smtp",
+				"description": "Optional. When empty, the SMTP settings of the server are used."
+			},
+			{ "name": "from", "label": "From Email", "type": "text", "placeholder": "Empty: the credential user is used" },
+			{ "name": "to", "label": "To", "type": "text", "placeholder": "name@example.com or {{ $json.email }}" },
+			{ "name": "subject", "label": "Subject", "type": "text" },
+			{ "name": "body", "label": "Message (plain text)", "type": "textarea" }
+		]
+	},
+	{
+		"type": "emailjs",
+		"label": "Send Email (EmailJS)",
+		"color": "#d35400",
+		"inputs": 1,
+		"outputs": ["main"],
+		"params": {
+			"serviceId": "",
+			"templateId": "",
+			"templateParams": [
+				{ "key": "to_email", "value": "{{ $json.email }}" },
+				{ "key": "subject", "value": "Hello" },
+				{ "key": "message", "value": "Hi {{ $json.name }}" }
+			]
+		},
+		"fields": [
+			{ "name": "serviceId", "label": "Service ID", "type": "text", "placeholder": "service_xxxxxxx" },
+			{ "name": "templateId", "label": "Template ID", "type": "text", "placeholder": "template_xxxxxxx" },
+			{
+				"name": "templateParams",
+				"label": "Template variables",
+				"description": "Each name must match a variable in your EmailJS template.",
+				"type": "keyvalue"
+			}
+		]
+	},
+	{
+		"type": "set",
+		"label": "Set",
+		"color": "#7f8c8d",
+		"inputs": 1,
+		"outputs": ["main"],
+		"params": { "values": [{ "key": "newField", "value": "{{ $json.value }}" }] },
+		"fields": [
+			{ "name": "values", "label": "Fields to set", "description": "Adds these fields to every item.", "type": "keyvalue" }
+		]
+	},
+	{
+		"type": "subworkflow",
+		"label": "Workflow",
+		"color": "#e67e22",
+		"trigger": false,
+		"inputs": 1,
+		"outputs": ["main"],
+		"params": { "workflowId": "" },
+		"fields": [
+			{
+				"name": "workflowId",
+				"label": "Workflow",
+				"type": "workflow",
+				"description": "Runs another workflow. Click the arrow on the block to expand it."
+			}
+		]
+	},
+	{
+		"type": "loop",
+		"label": "Loop",
+		"color": "#8e44ad",
+		"inputs": 1,
+		"outputs": ["loop", "done"],
+		"params": {
+			"mode": "each",
+			"batchSize": "1",
+			"count": "3",
+			"value1": "{{ $json.value }}",
+			"operator": "equals",
+			"value2": "",
+			"maxRounds": "50"
+		},
+		"fields": [
+			{
+				"name": "mode",
+				"label": "Mode",
+				"type": "select",
+				"options": ["each", "times", "until"],
+				"description": "each: one round for each batch of items. times: repeat a fixed number of rounds. until: repeat until the condition is true (the blocks run at least once)."
+			},
+			{ "name": "batchSize", "label": "Batch size (mode each)", "type": "text" },
+			{ "name": "count", "label": "Rounds (mode times)", "type": "text" },
+			{
+				"name": "value1",
+				"label": "Stop when: Value 1 (mode until)",
+				"description": "Checked on the first item that the blocks on the loop output return.",
+				"type": "text"
+			},
+			{
+				"name": "operator",
+				"label": "Operator",
+				"type": "select",
+				"options": ["equals", "notEquals", "contains", "greaterThan", "lessThan", "isEmpty", "exists"]
+			},
+			{ "name": "value2", "label": "Value 2", "type": "text" },
+			{
+				"name": "maxRounds",
+				"label": "Maximum rounds",
+				"description": "From 1 to 100. The run fails when more rounds are needed.",
+				"type": "text"
+			}
+		]
+	}
+]
