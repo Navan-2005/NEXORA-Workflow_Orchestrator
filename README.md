@@ -12,7 +12,9 @@ n8n inspired it. It does not use n8n code. It is a learning project and not a re
 - Create, open, save, rename and delete workflows.
 - Edit a workflow on a canvas: add blocks, move them, connect them, set the settings of each block, delete blocks.
 - Run a workflow and see the output of each block.
-- Create and edit block types in a **Blocks** tab.
+- Run a workflow **from any block** (Run from here), and **pin** the output of a block so the block does not run again in test runs.
+- Create and edit block types in a **Blocks** tab: copy a built-in block, or write a new **function block** in JavaScript.
+- Save mail credentials (SMTP) from inside the Send Email block. They are encrypted in the database.
 - Use a **Workflow** block to run another workflow inside a workflow.
 - Use a **Loop** block to repeat blocks.
 
@@ -61,8 +63,10 @@ Note: use `--ignore-workspace` because this folder can be inside the n8n monorep
 | `JWT_SECRET` | Secret for the login token. Use a long random value. |
 | `JWT_EXPIRES_IN` | Token lifetime, for example `7d`. |
 | `PORT` | Server port. Default is 3000. |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` | Mail settings for the Send Email block. |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` | Fallback mail settings for the Send Email block when it has no saved credential. |
 | `EMAILJS_PUBLIC_KEY`, `EMAILJS_PRIVATE_KEY` | Optional keys for the EmailJS block. |
+| `CREDENTIALS_KEY` | **Required for saved credentials.** 64 hex characters. It encrypts the credentials in the database. If you change it, saved credentials cannot be read. Create one with `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`. |
+| `ALLOW_PRIVATE_SMTP` | Set to `true` in development only, to let a credential use a private host such as `localhost`. |
 
 Never commit `.env`. Pass secrets as environment variables.
 
@@ -101,15 +105,20 @@ All routes start with `/api`. All routes except `register` and `login` need the 
 | --- | --- |
 | `POST /auth/register`, `POST /auth/login`, `GET /auth/me` | Accounts. |
 | `GET /workflows`, `POST /workflows`, `GET /workflows/:id`, `PATCH /workflows/:id`, `DELETE /workflows/:id` | Workflow list, create, open, save and delete. |
-| `POST /workflows/:id/execute` | Runs the graph that the editor sends. |
+| `POST /workflows/:id/execute` | Runs the graph that the editor sends. Optional `startNodeId` runs from one block. Optional `dryRun` returns the plan only. |
+| `GET /workflows/:id/executions/latest` | The last saved run of a workflow. |
+| `PUT /workflows/:id/pins/:nodeId`, `DELETE /workflows/:id/pins/:nodeId` | Pin the output of a block (from the last run, or from the data in the body), or remove the pin. |
+| `GET/POST /credentials`, `PUT/DELETE /credentials/:id` | Saved credentials. The secret values never go back to the browser. |
 | `GET /node-types` | The block definitions for the palette and settings panel. |
 | `GET/POST /blocks`, `PUT/DELETE /blocks/:type` | Manage block definitions. |
 
 ## Data model (Postgres)
 
 - `users`: email and password hash (bcrypt).
-- `workflows`: `name` and `data` (JSON with `nodes` and `edges`), linked to a user.
+- `workflows`: `name`, `data` (JSON with `nodes` and `edges`) and `pin_data` (pinned outputs), linked to a user.
 - `block_definitions`: one row for each block type: label, colour, inputs, outputs, default settings, setting fields, `builtin` flag and custom `code`.
+- `credentials`: saved credentials of a user. The data is encrypted with AES-256-GCM.
+- `executions`: the last 5 runs of each workflow, with the result of each block.
 
 ## Blocks
 
@@ -180,18 +189,46 @@ The blocks on `loop` run once for each round. The output of the last block of a 
 - **Maximum rounds** is from 1 to 100 (default 50). The run fails if the loop needs more rounds.
 - The blocks on `loop` cannot connect back to the Loop block, and a block cannot be on both the `loop` and `done` paths.
 
+## Run from here and pinned data
+
+- **Run from here:** click the play button on a block, or use the button in the block settings. The run starts at that block.
+  - A block before it is reused when its own stored output is still valid (same settings and a successful last run). The blocks before a reused block do not run.
+  - A block before it without a valid stored output runs again. Before this happens, the app asks you to confirm if one of these blocks can send data (Send Email, EmailJS, Workflow, or an HTTP call that is not GET).
+  - Edits to blocks above a reused block have no effect. Use **Run workflow** to apply them.
+  - The start block, and the blocks that must run before it, get one empty item when they have no input. Blocks after the start block follow the normal rule.
+  - The app keeps the last 5 runs of each workflow. A block that was skipped in a run keeps its last successful output.
+  - A run cannot start inside a Loop block.
+- **Pin data:** pin the output of a block from the output panel (**Pin**), or type JSON in the block settings (**Pinned data**). A pinned block does not run in test runs. It returns the pinned data. Unpin it to run it again.
+  - A pin is saved with the workflow. It does not change when you change the settings of the block or its input.
+  - A pin can be at most 1 MB. Pins on blocks inside a Loop or a sub-workflow are ignored.
+- Stored runs and pins are plain JSON in the database and can hold private data.
+
 ## Limits and known gaps
 
 - The Webhook block uses test data. Real web request triggers and schedules do not exist.
-- No credential store. Keys that you type into block settings are saved in the workflow.
-- No execution history. A run is not saved.
+- Credentials exist for SMTP only. Other keys that you type into block settings are saved in the workflow.
+- Run history keeps only the last 5 runs, and there is no screen to browse them.
 - All users can edit all custom blocks.
 - Custom block code is not sandboxed for security.
 - Almost no automated tests.
 
-## How it compares with n8n
+## Benefits of Auto compared with n8n
 
-n8n has many more integrations, encrypted credentials, real triggers, execution history, queues, roles and security work. Auto is much smaller. It is useful to learn how a workflow tool works and as a base for a small internal tool.
+Auto is not a replacement for n8n. It gives you a small base that you can read and change. These are the points where its design is an advantage:
+
+| Area | Auto | n8n |
+| --- | --- | --- |
+| Size and set-up | Two folders, plain JavaScript, and one Postgres database. You can read the whole engine in an afternoon. | A large monorepo with many packages, TypeScript and a long build. |
+| Custom blocks | Write a reusable block in the app (Blocks tab) in plain JavaScript. It is available at once, with its own settings form. No build step, no package. | The Code node runs your own JavaScript in one workflow. A reusable custom node is a package with TypeScript and a build, or a community node. |
+| Copy and change a built-in block | One click copies a built-in block, and you change its settings and code. | Built-in nodes cannot be edited in the app. |
+| One fixed data format | Every block gets and returns items like `{ json: {...} }`. The engine checks the output and shows a clear error. | Also uses items, with many more options (binary data, paired items). |
+| Run from a middle block | Reuses stored outputs, checks if they are still valid by the settings of each block, and warns before it runs a block with side effects again. | Uses stored run data and the dirty nodes that the editor tracks. |
+| Starting on an empty branch | Run from here still runs a block that has no input (it gets one empty item). | Does not run a block whose parent has no data. |
+| Credentials in the node | Create an SMTP credential inside the Send Email block. The secret never goes back to the browser. | A separate credentials area and a pick list. |
+| Run cost | Small server and low memory. Good for one team or one internal tool. | Needs more resources, and a queue set-up for scale. |
+| Learning | Good for learning how a workflow tool works: a graph, a run order, branches, loops and sub-workflows. | Hard to read as a first project. |
+
+Where n8n is better: it has hundreds of integrations, real triggers and schedules, full run history, queues and scaling, roles and sharing, and a long security review. Use n8n for production automation. Use Auto when you want a small tool that you can fully understand and change.
 
 ## History of this project
 
@@ -204,3 +241,5 @@ n8n has many more integrations, encrypted credentials, real triggers, execution 
 7. Added the Workflow block with expand and edit, then changed it to store a copy.
 8. Added the Loop block.
 9. Moved `server/` and `client/` into this `auto/` folder.
+10. Added function blocks, copying of built-in blocks and SMTP credentials inside the Send Email block.
+11. Added Run from here, saved runs and pinned data.
