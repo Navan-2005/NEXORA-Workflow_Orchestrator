@@ -233,7 +233,16 @@ export default function ExecutionPanel({ execution, selectedNodeId, pins = {}, o
 									)}
 								</div>
 								{side === 'input' ? (
-									(active.input || []).length === 0 ? (
+									active.inputs ? (
+										active.inputs.map((items, index) => (
+											<div key={index}>
+												<p className="port-title">
+													Input {index + 1}: {items.length} item(s)
+												</p>
+												{items.length > 0 && <DataView items={items} view={view} />}
+											</div>
+										))
+									) : (active.input || []).length === 0 ? (
 										<p className="hint">This block received no items.</p>
 									) : (
 										<DataView items={active.input} view={view} />
@@ -242,7 +251,7 @@ export default function ExecutionPanel({ execution, selectedNodeId, pins = {}, o
 									Object.entries(active.outputs).map(([port, items]) => (
 										<div key={port}>
 											<p className="port-title">
-												Output "{port}": {items.length} item(s)
+												Output "{active.labels?.[port] || port}": {items.length} item(s)
 											</p>
 											{items.length > 0 && <DataView items={items} view={view} />}
 										</div>

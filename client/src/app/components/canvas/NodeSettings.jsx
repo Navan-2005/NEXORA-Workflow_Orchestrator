@@ -5,9 +5,10 @@ import { ChevronDown, ChevronRight, PanelRightClose, PanelRightOpen, Pin, PinOff
 import PinDataModal from './PinDataModal.jsx';
 import { listCredentials } from '../../api/credentials.js';
 import CredentialModal from '../credentials/CredentialModal.jsx';
-import { getWorkflows } from '../../api/workflows.js';
+import { getWebhookTest, getWorkflows, listenWebhookTest, stopWebhookTest } from '../../api/workflows.js';
 import { useNodeTypes } from '../../stores/NodeTypesContext.jsx';
 import { iconOf } from '../../lib/nodeMeta.js';
+import { MAX_SWITCH_RULES, portsOf, rulesOf } from '../../lib/ports.js';
 import Button from '../ui/Button.jsx';
 import Field from '../ui/Field.jsx';
 
@@ -24,13 +25,14 @@ const RARE_FIELDS = {
 // These fields must have a value.
 const REQUIRED_FIELDS = {
 	http: ['url'],
+	wait: ['amount'],
 	email: ['to'],
 	emailjs: ['serviceId', 'templateId'],
 	subworkflow: ['workflowId'],
 };
 
 // Code fields do not read expressions.
-const NO_EXPRESSION = ['code', 'sampleData'];
+const NO_EXPRESSION = ['code', 'sampleData', 'path'];
 
 function WorkflowSelect({ value, onChange }) {
 	const { id } = useParams();
@@ -176,6 +178,68 @@ function KeyValueEditor({ value, onChange, onBlur }) {
 	);
 }
 
+const OPERATORS = ['equals', 'notEquals', 'contains', 'greaterThan', 'lessThan', 'isEmpty', 'exists'];
+
+// Rules of a Switch block. Each rule has a stable id, so its connection stays when other rules change.
+function RulesEditor({ value, onChange }) {
+	const rules = rulesOf({ rules: value });
+	const update = (index, changes) => onChange(rules.map((rule, i) => (i === index ? { ...rule, ...changes } : rule)));
+	const nextId = () => `r${Math.max(0, ...rules.map((rule) => Number(String(rule.id).slice(1)) || 0)) + 1}`;
+
+	return (
+		<div className="rules-editor">
+			{rules.map((rule, index) => (
+				<div className="rule-card" key={rule.id}>
+					<div className="rule-head">
+						<input
+							placeholder={`Rule ${index + 1}`}
+							aria-label={`Name of rule ${index + 1}`}
+							value={rule.name}
+							onChange={(e) => update(index, { name: e.target.value })}
+						/>
+						<Button
+							variant="ghost"
+							size="sm"
+							icon={X}
+							aria-label={`Remove rule ${index + 1}`}
+							disabled={rules.length <= 1}
+							onClick={() => onChange(rules.filter((_, i) => i !== index))}
+						/>
+					</div>
+					<div className="rule-body">
+						<select
+							aria-label={`Operator of rule ${index + 1}`}
+							value={rule.operator}
+							onChange={(e) => update(index, { operator: e.target.value })}
+						>
+							{OPERATORS.map((operator) => (
+								<option key={operator}>{operator}</option>
+							))}
+						</select>
+						<input
+							placeholder="Compare with, for example refund"
+							aria-label={`Value of rule ${index + 1}`}
+							spellCheck={false}
+							value={rule.value}
+							onChange={(e) => update(index, { value: e.target.value })}
+						/>
+					</div>
+				</div>
+			))}
+			<Button
+				variant="secondary"
+				size="sm"
+				className="btn-dashed"
+				icon={Plus}
+				disabled={rules.length >= MAX_SWITCH_RULES}
+				onClick={() => onChange(rules.concat({ id: nextId(), name: '', operator: 'equals', value: '' }))}
+			>
+				Add rule
+			</Button>
+		</div>
+	);
+}
+
 function isEmpty(field, value) {
 	if (field.type === 'keyvalue') return toRows(value).length === 0;
 	return value === undefined || value === null || String(value).trim() === '';
@@ -236,6 +300,8 @@ function ParamField({ definition, field, value, error, onChange, onTouch }) {
 				<CredentialSelect credentialType={field.credentialType} value={value} onChange={onChange} />
 			) : field.type === 'keyvalue' ? (
 				<KeyValueEditor value={value} onChange={onChange} onBlur={onTouch} />
+			) : field.type === 'rules' ? (
+				<RulesEditor value={value} onChange={onChange} />
 			) : null}
 		</Field>
 	);
@@ -359,8 +425,19 @@ function NodeFields({ node, definition, onChange }) {
 }
 
 // The public URL of a Webhook block. It exists after the workflow is saved, and works when the workflow is active.
-function WebhookUrl({ trigger }) {
+function WebhookUrl({ node, trigger, tools, onChange }) {
 	const [copied, setCopied] = useState(false);
+	const [listening, setListening] = useState(false);
+	const [message, setMessage] = useState('');
+	const timer = useRef(null);
+	const nodeId = node.id;
+
+	const stopPolling = () => {
+		clearInterval(timer.current);
+		timer.current = null;
+	};
+	useEffect(() => stopPolling, []);
+
 	if (!trigger?.path) {
 		return (
 			<section className="section">
@@ -370,30 +447,102 @@ function WebhookUrl({ trigger }) {
 		);
 	}
 	const url = `${window.location.origin}${trigger.path}`;
-	const copy = async () => {
+	const testUrl = `${window.location.origin}${trigger.testPath}`;
+	const copy = async (text) => {
 		try {
-			await navigator.clipboard.writeText(url);
-			setCopied(true);
+			await navigator.clipboard.writeText(text);
+			setCopied(text);
 			setTimeout(() => setCopied(false), 1500);
 		} catch {
 			// The user can still select the text.
 		}
 	};
+
+	const regenerate = () => {
+		const params = node.data.params || {};
+		onChange(nodeId, { params: { ...params, urlVersion: (Number(params.urlVersion) || 0) + 1 } });
+		setMessage('A new URL is made when you save. The old URL stops working.');
+	};
+
+	const stop = async () => {
+		stopPolling();
+		setListening(false);
+		await stopWebhookTest(tools.workflowId, nodeId).catch(() => {});
+	};
+
+	const listen = async () => {
+		setMessage('');
+		try {
+			await tools.saveFirst();
+			const started = await listenWebhookTest(tools.workflowId, nodeId);
+			setListening(true);
+			setMessage(`Waiting for a ${started.method} request to the test URL (2 minutes).`);
+			stopPolling();
+			timer.current = setInterval(async () => {
+				try {
+					const status = await getWebhookTest(tools.workflowId, nodeId);
+					if (status.status === 'waiting') return;
+					stopPolling();
+					setListening(false);
+					if (status.status === 'received') {
+						const params = node.data.params || {};
+						onChange(nodeId, { params: { ...params, sampleData: JSON.stringify(status.request, null, 2) } });
+						setMessage('Request received. It is now the test data of this block. Save to keep it.');
+					} else {
+						setMessage('Stopped waiting. Click "Listen for test event" to try again.');
+					}
+				} catch (err) {
+					stopPolling();
+					setListening(false);
+					setMessage(err.message);
+				}
+			}, 1500);
+		} catch (err) {
+			setMessage(err.message);
+		}
+	};
+
 	return (
 		<section className="section">
 			<h4 className="section-title">Webhook URL</h4>
 			<div className="url-row">
 				<input readOnly spellCheck={false} value={url} onFocus={(e) => e.target.select()} aria-label="Webhook URL" />
-				<Button onClick={copy}>{copied ? 'Copied' : 'Copy'}</Button>
+				<Button onClick={() => copy(url)}>{copied === url ? 'Copied' : 'Copy'}</Button>
 			</div>
 			<p className="hint">
-				Send a {trigger.method} request to this URL. The workflow must be active. The URL is secret: anyone who has it can start the workflow.
+				Send a {trigger.method} request to this URL. The workflow must be active.{' '}
+				{trigger.customPath ? 'This URL uses a custom path.' : 'The URL is secret: anyone who has it can start the workflow.'}
 			</p>
+			{trigger.pathError && <p className="error">{trigger.pathError}</p>}
+			<div className="pin-box-actions">
+				<Button size="sm" onClick={regenerate} disabled={!!trigger.customPath} title={trigger.customPath ? 'Remove the custom path to use a secret URL' : undefined}>
+					Regenerate URL
+				</Button>
+			</div>
+
+			<h4 className="section-title">Test URL</h4>
+			<div className="url-row">
+				<input readOnly spellCheck={false} value={testUrl} onFocus={(e) => e.target.select()} aria-label="Test webhook URL" />
+				<Button onClick={() => copy(testUrl)}>{copied === testUrl ? 'Copied' : 'Copy'}</Button>
+			</div>
+			<p className="hint">The test URL works only while the editor listens. It does not start the workflow.</p>
+			<div className="pin-box-actions">
+				{listening ? (
+					<Button size="sm" onClick={stop}>
+						Stop listening
+					</Button>
+				) : (
+					<Button size="sm" onClick={listen}>
+						Listen for test event
+					</Button>
+				)}
+			</div>
+			{message && <p className="hint" role="status">{message}</p>}
 		</section>
 	);
 }
 
-export default function NodeSettings({ node, onChange, onDelete, onClose, onRunFrom, pin, onPin, onUnpin, trigger }) {
+export default function NodeSettings({ node, onChange, onDelete, onClose, onRunFrom, pin, onPin, onUnpin, trigger, webhookTools }) {
 	const { getNodeType } = useNodeTypes();
 	const [pinOpen, setPinOpen] = useState(false);
 	const [width, setWidth] = useState(340);
@@ -466,7 +615,7 @@ export default function NodeSettings({ node, onChange, onDelete, onClose, onRunF
 				{!node && <p className="hint">Select a node to edit its settings.</p>}
 				{node && !definition && <p className="error">Unknown node type "{node.data.nodeType}".</p>}
 				{node && definition && <NodeFields key={node.id} node={node} definition={definition} onChange={onChange} />}
-				{node && definition?.type === 'webhook' && <WebhookUrl trigger={trigger} />}
+				{node && definition?.type === 'webhook' && <WebhookUrl key={node.id} node={node} trigger={trigger} tools={webhookTools} onChange={onChange} />}
 				{node && definition && pin !== undefined && (
 					<div className="pin-box">
 						<div className="pin-box-title">
@@ -489,7 +638,7 @@ export default function NodeSettings({ node, onChange, onDelete, onClose, onRunF
 				)}
 				{pinOpen && (
 					<PinDataModal
-						ports={definition?.outputs?.length ? definition.outputs : ['main']}
+						ports={portsOf(definition, { ...definition?.params, ...node?.data?.params })}
 						pin={pin}
 						onClose={() => setPinOpen(false)}
 						onSave={(outputs) => {

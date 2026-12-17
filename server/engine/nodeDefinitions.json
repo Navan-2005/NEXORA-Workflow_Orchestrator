@@ -16,7 +16,7 @@
 		"trigger": true,
 		"inputs": 0,
 		"outputs": ["main"],
-		"params": { "method": "POST", "sampleData": "{\"email\": \"test@example.com\"}" },
+		"params": { "method": "POST", "path": "", "respond": "immediately", "sampleData": "{\"email\": \"test@example.com\"}" },
 		"fields": [
 			{
 				"name": "method",
@@ -24,6 +24,19 @@
 				"description": "The webhook URL accepts only this method. Activate the workflow to use the URL.",
 				"type": "select",
 				"options": ["GET", "POST", "PUT", "PATCH", "DELETE"]
+			},
+			{
+				"name": "path",
+				"label": "Custom path (optional)",
+				"description": "3 to 60 letters, numbers, - or _. Replaces the secret part of the URL. A custom path is easier to guess than the secret part, so use it for public hooks only. Each path can belong to one active workflow.",
+				"type": "text"
+			},
+			{
+				"name": "respond",
+				"label": "Respond",
+				"description": "Immediately: the caller gets 202 at once. When the last block finishes: the caller gets the output of the last block (30 seconds at most).",
+				"type": "select",
+				"options": ["immediately", "last"]
 			},
 			{
 				"name": "sampleData",
@@ -100,6 +113,56 @@
 				"options": ["equals", "notEquals", "contains", "greaterThan", "lessThan", "isEmpty", "exists"]
 			},
 			{ "name": "value2", "label": "Value 2", "type": "text" }
+		]
+	},
+	{
+		"type": "switch",
+		"label": "Switch",
+		"color": "#2c8f7a",
+		"inputs": 1,
+		"outputs": ["fallback"],
+		"params": {
+			"value": "{{ $json.value }}",
+			"rules": [
+				{ "id": "r1", "name": "", "operator": "equals", "value": "" },
+				{ "id": "r2", "name": "", "operator": "equals", "value": "" }
+			]
+		},
+		"fields": [
+			{
+				"name": "value",
+				"label": "Value to check",
+				"description": "Each item goes to the first rule that matches. Items that match no rule go to Fallback.",
+				"type": "text"
+			},
+			{ "name": "rules", "label": "Rules (up to 10)", "type": "rules" }
+		]
+	},
+	{
+		"type": "wait",
+		"label": "Wait",
+		"color": "#7f8c8d",
+		"inputs": 1,
+		"outputs": ["main"],
+		"params": { "amount": 5, "unit": "seconds" },
+		"fields": [
+			{ "name": "amount", "label": "Wait for", "description": "A number. The most is 60 seconds (1 minute).", "type": "text" },
+			{ "name": "unit", "label": "Unit", "type": "select", "options": ["seconds", "minutes"] }
+		]
+	},
+	{
+		"type": "merge",
+		"label": "Merge",
+		"color": "#8e5bd0",
+		"inputs": 2,
+		"outputs": ["main"],
+		"params": { "mode": "append", "unpaired": "drop", "field1": "", "field2": "", "join": "matches" },
+		"fields": [
+			{ "name": "mode", "label": "Mode", "description": "append: input 1 items, then input 2 items. position: join item 1 with item 1, and so on. field: join items with the same field value.", "type": "select", "options": ["append", "position", "field"] },
+			{ "name": "unpaired", "label": "Unpaired items (position)", "type": "select", "options": ["drop", "keep"] },
+			{ "name": "field1", "label": "Field in input 1 (field)", "description": "For example id or user.id", "type": "text" },
+			{ "name": "field2", "label": "Field in input 2 (field)", "description": "Leave empty to use the same name.", "type": "text" },
+			{ "name": "join", "label": "Join (field)", "type": "select", "options": ["matches", "keep1"] }
 		]
 	},
 	{

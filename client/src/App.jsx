@@ -5,6 +5,7 @@ import SigninView from './app/views/SigninView.jsx';
 import SignupView from './app/views/SignupView.jsx';
 import WorkflowsView from './app/views/WorkflowsView.jsx';
 import WorkflowView from './app/views/WorkflowView.jsx';
+import HistoryView from './app/views/HistoryView.jsx';
 import BlocksView from './app/views/BlocksView.jsx';
 import NotFoundView from './app/views/NotFoundView.jsx';
 
@@ -18,6 +19,7 @@ export default function App() {
 					<Route path="/" element={<Navigate to="/workflows" replace />} />
 					<Route path="/workflows" element={<WorkflowsView />} />
 					<Route path="/workflows/:id" element={<WorkflowView />} />
+					<Route path="/workflows/:id/history" element={<HistoryView />} />
 					<Route path="/blocks" element={<BlocksView />} />
 				</Route>
 			</Route>

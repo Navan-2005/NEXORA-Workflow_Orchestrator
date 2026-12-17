@@ -19,6 +19,7 @@ import NodeSettings from './NodeSettings.jsx';
 import ExecutionPanel from './ExecutionPanel.jsx';
 import { useNodeTypes } from '../../stores/NodeTypesContext.jsx';
 import { useFeedback } from '../ui/Feedback.jsx';
+import { FALLBACK, rulesOf } from '../../lib/ports.js';
 
 const nodeTypes = { custom: CanvasNode, frame: SubFrame };
 
@@ -80,7 +81,7 @@ async function copyOfWorkflow(workflowId) {
 	return { name: workflow.name, sourceId: workflowId, ...plainGraph(workflow.data) };
 }
 
-function Canvas({ initialNodes, initialEdges, graphRef, execution, running = false, onRunFrom, pins = {}, triggers = [], onPin, onUnpin }) {
+function Canvas({ initialNodes, initialEdges, graphRef, execution, running = false, onRunFrom, pins = {}, triggers = [], webhookTools, onPin, onUnpin }) {
 	const { getNodeType } = useNodeTypes();
 	const feedback = useFeedback();
 	const [nodes, setNodes, onNodesChange] = useNodesState(initialNodes);
@@ -327,8 +328,13 @@ function Canvas({ initialNodes, initialEdges, graphRef, execution, running = fal
 					return { ...node, data };
 				}),
 			);
+			// A removed Switch rule has no output any more, so its connections are removed.
+			if (target?.data?.nodeType === 'switch' && changes.params) {
+				const kept = new Set([...rulesOf(changes.params).map((rule) => rule.id), FALLBACK]);
+				setEdges((current) => current.filter((edge) => edge.source !== id || !edge.sourceHandle || kept.has(edge.sourceHandle)));
+			}
 		},
-		[setNodes, removeExpanded],
+		[setNodes, setEdges, removeExpanded],
 	);
 
 	const onConnect = useCallback(
@@ -405,6 +411,7 @@ function Canvas({ initialNodes, initialEdges, graphRef, execution, running = fal
 					onPin={onPin}
 					onUnpin={onUnpin}
 					trigger={selectedNode ? triggers.find((item) => item.nodeId === selectedNode.id) : undefined}
+					webhookTools={webhookTools}
 				/>
 			</div>
 			<ExecutionPanel execution={execution} selectedNodeId={selectedNode?.id} pins={pins} onPin={onPin} onUnpin={onUnpin} />

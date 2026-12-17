@@ -57,6 +57,7 @@ exports.execute = async (req, res, next) => {
 			order: result.order,
 			error: result.error,
 			startedAt,
+			graph,
 		});
 		res.json({ ...result, executionId });
 	} catch (error) {

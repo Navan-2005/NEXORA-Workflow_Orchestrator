@@ -15,6 +15,7 @@ const hookBody = [
 	express.text({ limit: '1mb' }),
 ];
 app.all('/api/hook/:token', hookBody, require('./services/triggerService').handleWebhook);
+app.all('/api/hook-test/:token', hookBody, require('./services/triggerService').handleTest);
 
 app.use(express.json({ limit: '5mb' }));
 

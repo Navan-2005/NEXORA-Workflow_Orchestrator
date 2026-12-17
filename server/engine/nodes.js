@@ -4,8 +4,10 @@ const { isObject, toItems, unwrap } = require('./items');
 const nodemailer = require('nodemailer');
 const { getCredentialData } = require('./credentials');
 const { createSmtpTransport } = require('./credentialTypes');
+const { switchRules, FALLBACK } = require('./ports');
 
 const MAX_EMAILS_PER_RUN = 20;
+const MAX_WAIT_SECONDS = 60;
 const EMAIL_PATTERN = /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/;
 
 let transporter;
@@ -131,6 +133,15 @@ const handlers = {
 		return { main: toItems(result) };
 	},
 
+	wait: async (params, items) => {
+		const amount = Number(params.amount);
+		if (!Number.isFinite(amount) || amount < 0) throw new Error('Wait: enter a number of 0 or more');
+		const seconds = params.unit === 'minutes' ? amount * 60 : amount;
+		if (seconds > MAX_WAIT_SECONDS) throw new Error(`Wait: the longest wait is ${MAX_WAIT_SECONDS} seconds`);
+		await new Promise((resolve) => setTimeout(resolve, seconds * 1000));
+		return { main: items };
+	},
+
 	if: async (params, items) => {
 		const outputs = { true: [], false: [] };
 		for (const item of items) {
@@ -139,6 +150,57 @@ const handlers = {
 			outputs[compare(params.operator || 'equals', left, right)].push(item);
 		}
 		return outputs;
+	},
+
+	switch: async (params, items) => {
+		const rules = switchRules(params);
+		const outputs = Object.fromEntries([...rules.map((rule) => [rule.id, []]), [FALLBACK, []]]);
+		for (const item of items) {
+			const left = resolve(params.value ?? '', item.json);
+			const match = rules.find((rule) => compare(rule.operator || 'equals', left, resolve(rule.value ?? '', item.json)));
+			outputs[match ? match.id : FALLBACK].push(item);
+		}
+		return outputs;
+	},
+
+	merge: async (params, items, context = {}) => {
+		const [first = [], second = []] = context.inputs || [items, []];
+		const mode = params.mode || 'append';
+		if (mode === 'append') return { main: [...first, ...second] };
+
+		if (mode === 'position') {
+			const count = params.unpaired === 'keep' ? Math.max(first.length, second.length) : Math.min(first.length, second.length);
+			const main = [];
+			for (let i = 0; i < count; i += 1) {
+				main.push({ json: { ...first[i]?.json, ...second[i]?.json } });
+			}
+			return { main };
+		}
+
+		if (mode === 'field') {
+			const field1 = String(params.field1 || '').trim();
+			const field2 = String(params.field2 || field1).trim();
+			if (!field1) throw new Error('Merge: enter the field to match on');
+			const keyOf = (item, field) => {
+				const value = field.split('.').reduce((current, key) => (isObject(current) ? current[key] : undefined), item.json);
+				return value === undefined || value === null ? undefined : JSON.stringify(value);
+			};
+			const lookup = new Map();
+			for (const item of second) {
+				const key = keyOf(item, field2);
+				if (key !== undefined) lookup.set(key, [...(lookup.get(key) || []), item]);
+			}
+			const main = [];
+			for (const item of first) {
+				const key = keyOf(item, field1);
+				const matches = key === undefined ? undefined : lookup.get(key);
+				if (matches) for (const other of matches) main.push({ json: { ...item.json, ...other.json } });
+				else if (params.join === 'keep1') main.push(item);
+			}
+			return { main };
+		}
+
+		throw new Error(`Merge: unknown mode "${mode}"`);
 	},
 
 	email: async (params, items, context = {}) => {

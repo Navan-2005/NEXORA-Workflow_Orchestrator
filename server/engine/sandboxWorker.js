@@ -107,10 +107,10 @@ delete globalThis.__bridge;
 (async () => {
 	try {
 		const { code, fnName, calls } = workerData;
-		const context = vm.createContext(
-			{ __bridge: bridgeFetch },
-			{ codeGeneration: { strings: false, wasm: false } },
-		);
+		// The global object has no prototype from this realm.
+		const sandbox = Object.create(null);
+		sandbox.__bridge = bridgeFetch;
+		const context = vm.createContext(sandbox, { codeGeneration: { strings: false, wasm: false } });
 		vm.runInContext(BOOTSTRAP, context);
 		new vm.Script(code).runInContext(context, { timeout: 1000 });
 		const call = vm.runInContext('__call', context);

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, History, Play, Save } from 'lucide-react';
+import { ArrowLeft, Download, History, Play, Save } from 'lucide-react';
+import { getNodeTypes } from '../api/nodeTypes.js';
 import {
 	executeWorkflow,
 	getAutomaticRuns,
@@ -104,11 +105,12 @@ export default function WorkflowView() {
 	const handleRun = async (startNodeId) => {
 		const { nodes, edges } = graphRef.current;
 		const graph = {
-			nodes: nodes.map(({ id: nodeId, data }) => ({
+			nodes: nodes.map(({ id: nodeId, data, position }) => ({
 				id: nodeId,
+				position,
 				data: { label: data.label, nodeType: data.nodeType, params: data.params, settings: data.settings, embedded: data.embedded },
 			})),
-			edges: edges.map(({ source, target, sourceHandle }) => ({ source, target, sourceHandle })),
+			edges: edges.map(({ source, target, sourceHandle, targetHandle }) => ({ source, target, sourceHandle, targetHandle })),
 		};
 		setRunning(true);
 		try {
@@ -142,7 +144,7 @@ export default function WorkflowView() {
 				else feedback.success('Workflow ran.');
 			} else {
 				const failedBlock = Object.values(result.results || {}).find((item) => item.status === 'error');
-				setRunError({ block: failedBlock?.name, message: failedBlock?.error || result.error || 'The run failed.' });
+				setRunError({ block: failedBlock?.name, message: failedBlock?.error || result.error || 'The run failed.', runId: result.executionId });
 			}
 		} catch (err) {
 			feedback.error(err.message);
@@ -179,6 +181,52 @@ export default function WorkflowView() {
 		} finally {
 			setSaving(false);
 		}
+	};
+
+	// The file has no credentials, no webhook URL version and no link to a workflow of this account.
+	const handleExport = async () => {
+		try {
+			const types = await getNodeTypes();
+			const { nodes, edges } = graphRef.current;
+			const clean = (node) => {
+				const fields = types.find((type) => type.type === node.data.nodeType)?.fields || [];
+				const params = { ...(node.data.params || {}) };
+				for (const field of fields) if (field.type === 'credential') delete params[field.name];
+				delete params.urlVersion;
+				if (node.data.nodeType === 'subworkflow' && !node.data.embedded) delete params.workflowId;
+				return {
+					id: node.id,
+					position: node.position,
+					data: { label: node.data.label, nodeType: node.data.nodeType, params, settings: node.data.settings || {}, embedded: node.data.embedded },
+				};
+			};
+			const file = {
+				format: 'auto-workflow',
+				version: 1,
+				name,
+				nodes: nodes.filter((node) => node.data?.nodeType && !node.data.subOf).map(clean),
+				edges: edges.map(({ id: edgeId, source, target, sourceHandle, targetHandle }) => ({ id: edgeId, source, target, sourceHandle, targetHandle })),
+			};
+			const url = URL.createObjectURL(new Blob([JSON.stringify(file, null, 2)], { type: 'application/json' }));
+			const link = document.createElement('a');
+			link.href = url;
+			link.download = `${name.replace(/[^\w.-]+/g, '_') || 'workflow'}.json`;
+			link.click();
+			URL.revokeObjectURL(url);
+			feedback.success('Workflow exported. Credentials are not in the file.');
+		} catch (err) {
+			feedback.error(err.message);
+		}
+	};
+
+	// The test URL belongs to the saved workflow, so the editor saves it first.
+	const webhookTools = {
+		workflowId: id,
+		saveFirst: async () => {
+			const { nodes, edges } = graphRef.current;
+			await updateWorkflow(id, { name, data: { nodes, edges } });
+			await loadTriggers();
+		},
 	};
 
 	if (!workflow) {
@@ -224,6 +272,13 @@ export default function WorkflowView() {
 						</div>
 					)}
 				</div>
+				<Link to={`/workflows/${id}/history`} className="btn btn-secondary">
+					<History size={14} aria-hidden="true" />
+					History
+				</Link>
+				<Button icon={Download} onClick={handleExport}>
+					Export
+				</Button>
 				<Toggle checked={active} onChange={handleActive} disabled={switching || running} label={active ? 'Active' : 'Inactive'} />
 				<Button icon={Save} onClick={handleSave} loading={saving} disabled={running}>
 					Save
@@ -242,6 +297,7 @@ export default function WorkflowView() {
 					onRunFrom={handleRun}
 					pins={pins}
 					triggers={triggers}
+					webhookTools={webhookTools}
 					onPin={handlePin}
 					onUnpin={handleUnpin}
 				/>
@@ -252,9 +308,16 @@ export default function WorkflowView() {
 					width={460}
 					onClose={() => setRunError(null)}
 					footer={
-						<Button variant="primary" onClick={() => setRunError(null)} data-autofocus>
-							Close
-						</Button>
+						<>
+							{runError.runId && (
+								<Link className="btn btn-secondary" to={`/workflows/${id}/history?run=${runError.runId}`}>
+									View in history
+								</Link>
+							)}
+							<Button variant="primary" onClick={() => setRunError(null)} data-autofocus>
+								Close
+							</Button>
+						</>
 					}
 				>
 					<p className="modal-text">

@@ -110,9 +110,15 @@ All routes start with `/api`. All routes except `register` and `login` need the 
 | `POST /workflows/:id/execute` | Runs the graph that the editor sends. Optional `startNodeId` runs from one block. Optional `dryRun` returns the plan only. |
 | `GET /workflows/:id/executions/latest` | The last saved editor run of a workflow. |
 | `GET /workflows/:id/executions` | The last 20 runs that started by themselves (webhook or schedule). |
+| `GET /workflows/:id/history` | All stored runs, newest first. Filters: `mode` (`all`, `automatic`, `webhook`, `schedule`, `manual`), `status` (`success`, `error`), `limit` (up to 50) and `before` (a run id, to load the next page). |
+| `GET /workflows/:id/executions/:runId`, `DELETE /workflows/:id/executions/:runId` | Open or delete one stored run. |
+| `DELETE /workflows/:id/history` | Delete all stored runs. The last editor run stays. |
 | `GET /workflows/:id/triggers` | The Webhook and Schedule blocks of a workflow, with the webhook paths. |
 | `POST /workflows/:id/activate`, `POST /workflows/:id/deactivate` | Turn automatic start on or off. |
-| `ALL /hook/:token` | **Public, no login.** The webhook URL. The token is secret. It answers `202` and runs the workflow in the background. |
+| `POST /workflows/import` | Create an inactive workflow from an exported file. |
+| `POST/GET/DELETE /workflows/:id/webhook-test/:nodeId` | Start, check and stop "Listen for test event" for a Webhook block. |
+| `ALL /hook/:token` | **Public, no login.** The webhook URL (the token, or the custom path). It answers `202` and runs the workflow in the background, or waits and returns the last block output (Respond setting). |
+| `ALL /hook-test/:token` | **Public, no login.** The test URL. It works only while the editor listens, and it stores one request. |
 | `PUT /workflows/:id/pins/:nodeId`, `DELETE /workflows/:id/pins/:nodeId` | Pin the output of a block (from the last run, or from the data in the body), or remove the pin. |
 | `GET/POST /credentials`, `PUT/DELETE /credentials/:id` | Saved credentials. The secret values never go back to the browser. |
 | `GET /node-types` | The block definitions for the palette and settings panel. |
@@ -124,7 +130,7 @@ All routes start with `/api`. All routes except `register` and `login` need the 
 - `workflows`: `name`, `data` (JSON with `nodes` and `edges`), `pin_data` (pinned outputs) and `active`, linked to a user.
 - `block_definitions`: one row for each block type: label, colour, inputs, outputs, default settings, setting fields, `builtin` flag and custom `code`.
 - `credentials`: saved credentials of a user. The data is encrypted with AES-256-GCM.
-- `executions`: the last 5 editor runs and the last 100 automatic runs of each workflow (the `mode` column is `manual`, `webhook` or `schedule`), with the result of each block.
+- `executions`: the last 5 editor runs and the last 200 automatic runs of each workflow (the `mode` column is `manual`, `webhook` or `schedule`), with the result of each block and `workflow_snapshot` (the blocks and connections as they were during the run).
 
 ## Blocks
 
@@ -143,6 +149,9 @@ Built-in blocks (added from `nodeDefinitions.json` when the server starts):
 | EmailJS | Sends mail through the EmailJS API. |
 | Workflow | Runs another workflow. See below. |
 | Loop | Repeats blocks. See below. |
+| Wait | Pauses the run for a number of seconds or minutes (up to 60 seconds), then sends the same items on. |
+| Merge | Joins two branches into one list. It has two inputs. Modes: **append** (input 1 items, then input 2 items), **position** (item 1 with item 1, and so on; the option "keep" also keeps unpaired items), **field** (joins items that have the same value in a field; "keep1" also keeps unmatched items of input 1). If both items have the same field, the value from input 2 wins. The Input tab of the output panel shows each input separately. |
+| Switch | Sends each item to the first rule that matches (up to 10 rules). Each rule has its own output. Items that match no rule go to the **Fallback** output. Rules use the same operators as IF. |
 
 Values in settings can use `{{ $json.field }}` to read data from the item.
 
@@ -217,7 +226,26 @@ The blocks on `loop` run once for each round. The output of the last block of a 
 - An active workflow runs the **saved** version. Save again after a change. Pins do not apply to these runs.
 - Limits: 1 MB request body, 60 requests each minute for one URL, 5 runs at the same time (up to 50 wait), and a 5-minute time limit for each run. The `authorization` and `cookie` headers are not stored.
 - The Webhook URL is the only protection: anyone with the URL can start the workflow. Do not share it.
+- **Custom path**: a Webhook block can use `/api/hook/<your-path>` (3 to 60 letters, numbers, `-` or `_`). One path belongs to one active workflow. A custom path is easier to guess than the secret URL, so use it for public hooks only.
+- **Regenerate URL**: makes a new secret URL when you save. The old URL stops working. It is not available with a custom path.
+- **Respond**: *Immediately* (default) answers `202`. *When the last block finishes* waits for the run (30 seconds at most) and answers with the output of the last block: the `json` of one item, or a list for more items. A failed run answers `500`. After 30 seconds the answer is `202` and the run continues.
+- **Listen for test event**: the editor saves the workflow, then waits 2 minutes for one request to the **test URL** (`/api/hook-test/<token>`, same method). The request fills the Test data of the block. It does not start the workflow.
 - Automatic runs do not replace the stored output that Run from here and pins use. Use **Automatic runs** in the toolbar to see them.
+
+## Import and export
+
+- **Export** (editor toolbar) downloads a `.json` file with the name, blocks and connections. It has no credentials, no secret URL version, and no link to other workflows of your account (a Workflow block keeps its embedded copy).
+- **Import** (Workflows page) creates a new inactive workflow from a file (up to 100 blocks). The server keeps only the known fields and checks the connections. A file with a block type that you do not have (for example a custom block from another account) is rejected, and the message lists the types. Select the credentials again after you import.
+
+## Expressions
+
+Put JavaScript between `{{` and `}}` in a block field. A field that has only one expression keeps the type of the result (number, object, and so on).
+
+- Variables: `$json` (input item), `$input.first()`, `$input.last()`, `$input.all()`, `$('Block name').json` (a block that ran before), `$now`, `$today`, `$if(condition, a, b)`.
+- Examples: `{{ $json.price * 2 }}`, `{{ $json.name.toUpperCase() }}`, `{{ $('HTTP Request').json.id }}`.
+- A plain `{{ $json.path }}` is read directly. Other expressions run in a separate worker thread with no `process`, `require` or network access. Limits: 50 ms for each expression, 200 expressions and 100,000 characters of result for each block.
+- An unknown name, for example `{{ foo }}`, now fails the block with an error. Before, the text stayed unchanged.
+- `$('Block name')` works only for blocks that already ran in the same run.
 
 ## Error handling and run data
 
@@ -226,18 +254,25 @@ Open a block and expand **Error handling** (not available on trigger blocks):
 - **On error**: *Stop the workflow* (default) or *Continue with the input data*. With Continue, a failed block passes its input to the next block, and the output shows a "Failed and continued" note.
 - **Retries on fail** (0 to 3) and **Wait between retries** (0 to 5 seconds). Only the failed block runs again. Retries are off by default. The run timeout still applies.
 
-When a manual run fails, a dialog shows the block name and the error. The Output panel has an **Input / Output** switch for each block. Click a row in **Automatic runs** to open that run in the panel.
+When a manual run fails, a dialog shows the block name and the error, with a link to the run in the history. The Output panel has an **Input / Output** switch for each block.
+
+## Run history
+
+The **History** button in the toolbar opens `/workflows/:id/history`.
+
+- The table lists the stored runs with status, type (editor, webhook or schedule), start time, time used, number of blocks and the error. Filter by type and status. **Load more** shows older runs.
+- Click a run number to open it. The page shows the workflow as it was during that run (stored with the run, so later edits do not change it) and the Output panel. Click a block to see its input and output.
+- Delete one run with the bin button, or use **Clear history**. The last editor run is not deleted, because Run from here and pins use it.
+- Editor runs keep the last 5. Automatic runs keep the last 200. A run that stored more than 1 MB for a block keeps the status but not the data of that block. Runs from before this feature have no workflow copy.
 
 ## Limits and known gaps
 
 - The server runs one process. Two copies of the server would run each schedule twice.
-- A webhook cannot return data from the workflow yet. It only confirms that the request arrived.
 - A run that hits the time limit is marked as failed, but its code keeps running until it ends.
-- There is no "listen for test event" mode yet.
 - Credentials exist for SMTP only. Other keys that you type into block settings are saved in the workflow.
-- Editor runs keep only the last 5 runs. Automatic runs keep the last 100, and the toolbar shows the last 20 as a short list with no data view.
+- Editor runs keep only the last 5 runs. Automatic runs keep the last 200.
 - All users can edit all custom blocks.
-- Custom block code is not sandboxed for security.
+- Custom block code runs in a worker thread with a restricted `vm` context. It is not a full security boundary. Do not run code from people that you do not trust.
 - Almost no automated tests.
 
 ## Benefits of Auto compared with n8n

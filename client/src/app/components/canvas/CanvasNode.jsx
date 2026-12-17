@@ -1,27 +1,54 @@
-import { Handle, Position } from '@xyflow/react';
+import { useEffect } from 'react';
+import { Handle, Position, useUpdateNodeInternals } from '@xyflow/react';
 import { ChevronDown, ChevronRight, Pin, Play } from 'lucide-react';
 import { useNodeTypes } from '../../stores/NodeTypesContext.jsx';
 import { iconOf } from '../../lib/nodeMeta.js';
+import { portLabelsOf, portsOf } from '../../lib/ports.js';
 
 const STATUS_LABELS = { idle: 'Idle', running: 'Running', success: 'Success', error: 'Error', skipped: 'Skipped' };
 
-export default function CanvasNode({ data, selected }) {
+export default function CanvasNode({ id, data, selected }) {
 	const { getNodeType } = useNodeTypes();
+	const updateNodeInternals = useUpdateNodeInternals();
 	const definition = getNodeType(data.nodeType);
 	const color = definition?.color || '#7b8294';
-	const outputs = definition?.outputs || ['main'];
+	const params = { ...definition?.params, ...data.params };
+	const outputs = portsOf(definition, params);
+	const labels = portLabelsOf(definition, params);
 	const hasInput = (definition?.inputs ?? 1) > 0;
+	const inputCount = definition?.inputs ?? 1;
 	const Icon = iconOf(definition);
 	const multi = outputs.length > 1;
 	// The badge shows after a run starts. Blocks without a result are idle.
 	const status = data.status || (data.runActive ? 'idle' : null);
 
+	// The canvas must measure the output handles again when the ports change.
+	const portKey = outputs.join('|');
+	useEffect(() => {
+		updateNodeInternals(id);
+	}, [id, portKey, updateNodeInternals]);
+
 	return (
 		<div
-			className={`canvas-node${selected ? ' selected' : ''}${multi ? ' multi' : ''}${status ? ` run-${status}` : ''}`}
+			className={`canvas-node${selected ? ' selected' : ''}${multi ? ' multi' : ''}${inputCount > 1 ? ' multi-in' : ''}${status ? ` run-${status}` : ''}`}
 			style={{ '--c': color, '--outs': outputs.length }}
 		>
-			{hasInput && <Handle type="target" position={Position.Left} />}
+			{hasInput &&
+				(inputCount > 1 ? (
+					Array.from({ length: inputCount }, (_, index) => {
+						const top = `${((index + 1) * 100) / (inputCount + 1)}%`;
+						return (
+							<span key={index}>
+								<Handle type="target" id={`input${index + 1}`} position={Position.Left} style={{ top }} />
+								<span className="handle-label handle-label-in" style={{ top }}>
+									{index + 1}
+								</span>
+							</span>
+						);
+					})
+				) : (
+					<Handle type="target" position={Position.Left} />
+				))}
 			<span className="icon-tile">
 				<Icon size={18} aria-hidden="true" />
 			</span>
@@ -76,7 +103,7 @@ export default function CanvasNode({ data, selected }) {
 						<span key={output}>
 							<Handle type="source" id={output} position={Position.Right} style={{ top }} />
 							<span className="handle-label" style={{ top }}>
-								{output}
+								{labels[output] || output}
 							</span>
 						</span>
 					);

@@ -569,6 +569,70 @@ input[type='checkbox'] {
 	width: 260px;
 }
 
+.page-head select {
+	width: auto;
+}
+
+.history-table-wrap {
+	max-height: 340px;
+	overflow: auto;
+	margin-bottom: var(--sp-3);
+	border: 1px solid var(--border);
+	border-radius: var(--r-lg);
+}
+
+.history-table {
+	width: 100%;
+	border-collapse: collapse;
+	font-size: 13px;
+}
+
+.history-table th,
+.history-table td {
+	padding: 6px 10px;
+	text-align: left;
+	border-bottom: 1px solid var(--border);
+	white-space: nowrap;
+}
+
+.history-table tr.selected {
+	background: var(--surface-2, rgba(255, 255, 255, 0.05));
+}
+
+.history-error {
+	max-width: 260px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	color: #ff6b6b;
+}
+
+.link-button {
+	padding: 0;
+	color: inherit;
+	font-weight: 600;
+	text-decoration: underline;
+	background: none;
+	border: 0;
+	cursor: pointer;
+}
+
+.history-detail {
+	margin-top: var(--sp-4);
+}
+
+.history-canvas {
+	height: 280px;
+	margin-bottom: var(--sp-3);
+	border: 1px solid var(--border);
+	border-radius: var(--r-lg);
+	overflow: hidden;
+}
+
+.history-detail .execution-panel {
+	border: 1px solid var(--border);
+	border-radius: var(--r-lg);
+}
+
 /* ============ Cards, banners, badges ============ */
 .card {
 	background: var(--surface);
@@ -825,6 +889,34 @@ input[type='checkbox'] {
 	background: var(--accent-soft);
 }
 
+.rule-card {
+	display: flex;
+	flex-direction: column;
+	gap: var(--sp-2);
+	padding: var(--sp-2);
+	margin-bottom: var(--sp-2);
+	border: 1px solid var(--border);
+	border-radius: 8px;
+}
+
+.rule-head {
+	display: flex;
+	gap: var(--sp-2);
+	align-items: center;
+}
+
+.rule-body {
+	display: flex;
+	flex-direction: column;
+	gap: var(--sp-2);
+}
+
+.rule-body select,
+.rule-body input {
+	width: 100%;
+	min-width: 0;
+}
+
 .port-title {
 	margin: var(--sp-2) 0 var(--sp-1);
 	font-size: 12px;
@@ -1024,6 +1116,16 @@ input[type='checkbox'] {
 	font-weight: 600;
 	color: var(--text-muted);
 	pointer-events: none;
+}
+
+.handle-label-in {
+	left: 14px;
+	right: auto;
+}
+
+.canvas-node.multi-in {
+	min-height: 72px;
+	padding-left: 28px;
 }
 
 .expand-button {

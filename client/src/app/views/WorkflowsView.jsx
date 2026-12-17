@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
-import { Plus, Workflow } from 'lucide-react';
-import { createWorkflow, deleteWorkflow, getWorkflows } from '../api/workflows.js';
+import { useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { Plus, Upload, Workflow } from 'lucide-react';
+import { createWorkflow, deleteWorkflow, getWorkflows, importWorkflow } from '../api/workflows.js';
 import WorkflowCard from '../components/WorkflowCard.jsx';
 import Button from '../components/ui/Button.jsx';
 import Field from '../components/ui/Field.jsx';
@@ -14,6 +15,7 @@ export default function WorkflowsView() {
 	const [open, setOpen] = useState(false);
 	const [error, setError] = useState('');
 	const feedback = useFeedback();
+	const navigate = useNavigate();
 
 	const load = () =>
 		getWorkflows()
@@ -60,10 +62,35 @@ export default function WorkflowsView() {
 
 	const openDialog = () => setOpen(true);
 
+	const fileInput = useRef(null);
+	const handleImport = async (event) => {
+		const file = event.target.files?.[0];
+		event.target.value = '';
+		if (!file) return;
+		try {
+			if (file.size > 4_000_000) throw new Error('The file is too large (4 MB at most).');
+			let content;
+			try {
+				content = JSON.parse(await file.text());
+			} catch {
+				throw new Error('The file is not valid JSON.');
+			}
+			const created = await importWorkflow(content);
+			feedback.success('Workflow imported. It is inactive. Check the credentials before you activate it.');
+			navigate(`/workflows/${created.id}`);
+		} catch (err) {
+			feedback.error(err.message);
+		}
+	};
+
 	return (
 		<section>
 			<div className="page-head">
 				<h1>Workflows</h1>
+				<input ref={fileInput} type="file" accept=".json,application/json" hidden onChange={handleImport} />
+				<Button icon={Upload} onClick={() => fileInput.current?.click()}>
+					Import
+				</Button>
 				<Button variant="primary" icon={Plus} onClick={openDialog}>
 					Create workflow
 				</Button>

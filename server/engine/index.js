@@ -1,9 +1,10 @@
 const crypto = require('crypto');
 const db = require('../db');
 const { handlers, runCustomBlock, compare } = require('./nodes');
-const { resolve } = require('./expressions');
+const { resolve, withScope } = require('./expressions');
 const { getDefinitions } = require('./blocks');
 const { validateOutputs } = require('./items');
+const { portsOf, portLabels } = require('./ports');
 const { runFunctionBlock } = require('./functionBlock');
 
 const MAX_NODES = 100;
@@ -283,6 +284,9 @@ async function executeWorkflow({ nodes, edges }, ctx = {}) {
 	for (const edge of validEdges) pending.set(edge.target, pending.get(edge.target) + 1);
 
 	const inputs = new Map();
+	// Items for each input handle of a block, for blocks with more than one input.
+	const portInputs = new Map();
+	const inputIndex = (edge) => (edge.targetHandle === 'input2' ? 1 : 0);
 	const results = {};
 	const order = [];
 	const queue = nodes.filter((node) => pending.get(node.id) === 0).map((node) => node.id);
@@ -297,7 +301,12 @@ async function executeWorkflow({ nodes, edges }, ctx = {}) {
 		const name = node.data?.label || type;
 		const stored = inputs.get(node.id) || [];
 		const incoming = stored.length === 0 && forced.has(node.id) ? [{ json: {} }] : stored;
-		const base = { nodeId: node.id, name, input: incoming };
+		const base = {
+			nodeId: node.id,
+			name,
+			input: incoming,
+			...(type === 'merge' && { inputs: portInputs.get(node.id) || [[], []] }),
+		};
 		let outputs = {};
 
 		const pin = ctx.depth === 0 && !ctx.isBody ? ctx.pins?.[node.id] : undefined;
@@ -342,6 +351,8 @@ async function executeWorkflow({ nodes, edges }, ctx = {}) {
 			const retries = Math.min(Math.max(Math.floor(Number(settings.retries)) || 0, 0), MAX_RETRIES);
 			const retryWaitMs = Math.min(Math.max(Number(settings.retryWait) || 0, 0), MAX_RETRY_WAIT_S) * 1000;
 			let tries = 0;
+			let ports = definition?.outputs;
+			let labels;
 			try {
 				ctx.counter.count += 1;
 				if (ctx.counter.count > MAX_TOTAL_NODES) {
@@ -349,6 +360,8 @@ async function executeWorkflow({ nodes, edges }, ctx = {}) {
 				}
 				if (!definition) throw new Error(`Unknown node type "${type}"`);
 				const params = { ...definition.params, ...node.data?.params };
+				ports = portsOf(definition, params);
+				labels = portLabels(definition, params);
 				const attempt = async () => {
 					if (type === 'subworkflow' && definition.builtin) {
 						({ outputs, children } = await runSubWorkflow(node, params, incoming, ctx));
@@ -363,14 +376,21 @@ async function executeWorkflow({ nodes, edges }, ctx = {}) {
 								? (p, i) => runFunctionBlock(definition, p, i)
 								: (p, i) => runCustomBlock(definition, p, i);
 						if (!handler) throw new Error(`Unknown node type "${type}"`);
-						outputs = await handler(params, incoming, { userId: ctx.userId });
+						outputs = await handler(params, incoming, { userId: ctx.userId, inputs: portInputs.get(node.id) });
 					}
-					outputs = validateOutputs(outputs, definition.outputs, name);
+					outputs = validateOutputs(outputs, ports, name);
+				};
+				const scope = {
+					input: incoming,
+					block: (blockName) => {
+						const done = Object.values(results).find((item) => item.name === blockName && item.status === 'success');
+						return done?.items;
+					},
 				};
 				for (;;) {
 					tries += 1;
 					try {
-						await attempt();
+						await withScope(scope, attempt);
 						break;
 					} catch (error) {
 						if (tries > retries) throw error;
@@ -384,6 +404,7 @@ async function executeWorkflow({ nodes, edges }, ctx = {}) {
 					outputs,
 					sig: signature(node),
 					durationMs: Date.now() - startedAt,
+					...(labels && { labels }),
 					...(tries > 1 && { tries }),
 					...(children && { children }),
 				};
@@ -391,7 +412,7 @@ async function executeWorkflow({ nodes, edges }, ctx = {}) {
 				failure = errorText(error);
 				if (settings.onError === 'continue' && definition) {
 					// The failed block passes its input on, and the run goes on.
-					const port = definition.outputs?.[0] || 'main';
+					const port = ports?.[0] || 'main';
 					outputs = { [port]: incoming };
 					results[node.id] = {
 						...base,
@@ -422,6 +443,9 @@ async function executeWorkflow({ nodes, edges }, ctx = {}) {
 		for (const edge of validEdges.filter((e) => e.source === node.id)) {
 			const items = outputs[edge.sourceHandle || 'main'] || [];
 			inputs.set(edge.target, (inputs.get(edge.target) || []).concat(items));
+			const split = portInputs.get(edge.target) || [[], []];
+			split[inputIndex(edge)] = split[inputIndex(edge)].concat(items);
+			portInputs.set(edge.target, split);
 			pending.set(edge.target, pending.get(edge.target) - 1);
 			if (pending.get(edge.target) === 0) queue.push(edge.target);
 		}
