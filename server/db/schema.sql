@@ -36,6 +36,9 @@ ALTER TABLE block_definitions ADD COLUMN IF NOT EXISTS original_code TEXT;
 ALTER TABLE block_definitions ADD COLUMN IF NOT EXISTS original_fields JSONB;
 UPDATE block_definitions SET original_code = code, original_fields = fields
 	WHERE builtin = false AND original_code IS NULL;
+-- Custom blocks from before owners existed go to the first user.
+UPDATE block_definitions SET owner_id = (SELECT min(id) FROM users)
+	WHERE builtin = false AND owner_id IS NULL;
 
 CREATE TABLE IF NOT EXISTS credentials (
 	id SERIAL PRIMARY KEY,

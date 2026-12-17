@@ -142,7 +142,7 @@ Nexora is not a replacement for n8n. It is a small base that you can read and ch
 - A run that hits the time limit is marked as failed, but its code keeps running until it ends.
 - Credentials: HTTP Request blocks and Send Email blocks can use them. Other keys that you type into block settings are saved in the workflow.
 - Editor runs keep only the last 5 runs. Automatic runs keep the last 200.
-- All users can edit all custom blocks.
+- A custom block belongs to the user who made it. Other users cannot see, edit or delete it, and they cannot use it in their workflows. Blocks cannot be shared yet.
 - Custom block code runs in a worker thread with a restricted `vm` context. It is not a full security boundary. Do not run code from people that you do not trust.
 - Almost no automated tests.
 
