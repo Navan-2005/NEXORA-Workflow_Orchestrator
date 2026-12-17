@@ -6,6 +6,8 @@ const COLUMNS = 'type, label, color, trigger, inputs, outputs, params, fields, b
 const SEED_COLUMNS = 'type, label, color, trigger, inputs, outputs, params, fields, builtin, code';
 
 async function seedBuiltins() {
+	// The EmailJS block was removed. Saved blocks of this type stop working.
+	await pool.query("DELETE FROM block_definitions WHERE type = 'emailjs' AND builtin");
 	for (const def of seed) {
 		await pool.query(
 			`INSERT INTO block_definitions (${SEED_COLUMNS}) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,true,'')

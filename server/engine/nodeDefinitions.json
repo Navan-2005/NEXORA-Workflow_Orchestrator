@@ -183,39 +183,12 @@
 				"name": "credential",
 				"label": "SMTP credential",
 				"type": "credential",
-				"credentialType": "smtp",
-				"description": "Optional. When empty, the SMTP settings of the server are used."
+				"credentialType": "smtp"
 			},
 			{ "name": "from", "label": "From Email", "type": "text", "placeholder": "Empty: the credential user is used" },
 			{ "name": "to", "label": "To", "type": "text", "placeholder": "name@example.com or {{ $json.email }}" },
 			{ "name": "subject", "label": "Subject", "type": "text" },
 			{ "name": "body", "label": "Message (plain text)", "type": "textarea" }
-		]
-	},
-	{
-		"type": "emailjs",
-		"label": "Send Email (EmailJS)",
-		"color": "#d35400",
-		"inputs": 1,
-		"outputs": ["main"],
-		"params": {
-			"serviceId": "",
-			"templateId": "",
-			"templateParams": [
-				{ "key": "to_email", "value": "{{ $json.email }}" },
-				{ "key": "subject", "value": "Hello" },
-				{ "key": "message", "value": "Hi {{ $json.name }}" }
-			]
-		},
-		"fields": [
-			{ "name": "serviceId", "label": "Service ID", "type": "text", "placeholder": "service_xxxxxxx" },
-			{ "name": "templateId", "label": "Template ID", "type": "text", "placeholder": "template_xxxxxxx" },
-			{
-				"name": "templateParams",
-				"label": "Template variables",
-				"description": "Each name must match a variable in your EmailJS template.",
-				"type": "keyvalue"
-			}
 		]
 	},
 	{

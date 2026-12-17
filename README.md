@@ -60,15 +60,12 @@ Note: use `--ignore-workspace` because this folder can be inside the n8n monorep
 | Variable | Use |
 | --- | --- |
 | `DATABASE_URL` | Postgres connection string. |
-| `JWT_SECRET` | Secret for the login token. Use a long random value. |
-| `JWT_EXPIRES_IN` | Token lifetime, for example `7d`. |
-| `PORT` | Server port. Default is 3000. |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` | Fallback mail settings for the Send Email block when it has no saved credential. |
-| `EMAILJS_PUBLIC_KEY`, `EMAILJS_PRIVATE_KEY` | Optional keys for the EmailJS block. |
+| `JWT_SECRET` | Secret for the login token. It also makes the secret part of each webhook URL, so if you change it, all webhook URLs change. Use a long random value. |
 | `CREDENTIALS_KEY` | **Required for saved credentials.** 64 hex characters. It encrypts the credentials in the database. If you change it, saved credentials cannot be read. Create one with `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`. |
-| `ALLOW_PRIVATE_SMTP` | Set to `true` in development only, to let a credential use a private host such as `localhost`. |
-| `WEBHOOK_SECRET` | Optional. It makes the secret part of each webhook URL. If it is not set, `JWT_SECRET` is used. If you change it, all webhook URLs change. |
-| `AUTOMATIC_RUN_TIMEOUT_MS` | Optional. The time limit of a run that starts by itself. Default: 300000 (5 minutes). |
+| `PORT` | Optional. Server port. Default is 3000. |
+| `ALLOW_PRIVATE_SMTP` | Optional. Set to `true` in development only, to let an SMTP credential use a private host such as `localhost`. |
+
+Mail settings are not in `.env`. Save an SMTP credential on the **Credentials** page. The login token lasts 7 days, and a run that starts by itself has a 5 minute limit.
 
 Never commit `.env`. Pass secrets as environment variables.
 
@@ -145,8 +142,7 @@ Built-in blocks (added from `nodeDefinitions.json` when the server starts):
 | Code | Runs JavaScript on the items. |
 | IF | Sends each item to the `true` or `false` output. |
 | Set | Adds fields to every item. |
-| Send Email | Sends mail through SMTP. |
-| EmailJS | Sends mail through the EmailJS API. |
+| Send Email | Sends mail through SMTP. It needs an SMTP credential (Credentials page). |
 | Workflow | Runs another workflow. See below. |
 | Loop | Repeats blocks. See below. |
 | Wait | Pauses the run for a number of seconds or minutes (up to 60 seconds), then sends the same items on. |
@@ -239,7 +235,7 @@ The blocks on `loop` run once for each round. The output of the last block of a 
 
 - **Run from here:** click the play button on a block, or use the button in the block settings. The run starts at that block.
   - A block before it is reused when its own stored output is still valid (same settings and a successful last run). The blocks before a reused block do not run.
-  - A block before it without a valid stored output runs again. Before this happens, the app asks you to confirm if one of these blocks can send data (Send Email, EmailJS, Workflow, or an HTTP call that is not GET).
+  - A block before it without a valid stored output runs again. Before this happens, the app asks you to confirm if one of these blocks can send data (Send Email, Workflow, or an HTTP call that is not GET).
   - Edits to blocks above a reused block have no effect. Use **Run workflow** to apply them.
   - The start block, and the blocks that must run before it, get one empty item when they have no input. Blocks after the start block follow the normal rule.
   - The app keeps the last 5 runs of each workflow. A block that was skipped in a run keeps its last successful output.
@@ -367,7 +363,7 @@ Nexora is not a hosted product with hundreds of ready integrations. It is a base
 2. Created `client/` (React, Vite) with sign in, sign up and a workflow list.
 3. Added the canvas editor (`@xyflow/react`) with a block palette and a settings panel.
 4. Added the run engine, the Run button and the run panel.
-5. Added Send Email and EmailJS blocks, and the key/value setting type.
+5. Added Send Email and EmailJS blocks, and the key/value setting type. (The EmailJS block was removed later.)
 6. Moved block definitions into the database and added the Blocks tab.
 7. Added the Workflow block with expand and edit, then changed it to store a copy.
 8. Added the Loop block.

@@ -28,8 +28,7 @@ const RARE_FIELDS = {
 const REQUIRED_FIELDS = {
 	http: ['url'],
 	wait: ['amount'],
-	email: ['to'],
-	emailjs: ['serviceId', 'templateId'],
+	email: ['to', 'credential'],
 	subworkflow: ['workflowId'],
 	variable: ['name'],
 	setvariable: ['variable'],

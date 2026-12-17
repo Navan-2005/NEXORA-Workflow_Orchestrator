@@ -21,7 +21,7 @@ import { useFeedback } from '../components/ui/Feedback.jsx';
 import Toggle from '../components/ui/Toggle.jsx';
 import { NodeTypesProvider } from '../stores/NodeTypesContext.jsx';
 
-const SIDE_EFFECT_TYPES = new Set(['email', 'emailjs', 'subworkflow']);
+const SIDE_EFFECT_TYPES = new Set(['email', 'subworkflow']);
 
 const hasSideEffect = (node) =>
 	SIDE_EFFECT_TYPES.has(node.data.nodeType) ||

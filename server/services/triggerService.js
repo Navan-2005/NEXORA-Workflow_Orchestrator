@@ -13,7 +13,7 @@ const bad = (message) => Object.assign(new Error(message), { status: 400 });
 // The URL token comes from the workflow id, the block id and a server secret, so nobody can guess it.
 // The URL version changes the token. A user raises it to replace a URL that is no longer secret.
 function webhookToken(workflowId, nodeId, version = 0, kind = 'webhook') {
-	const secret = process.env.WEBHOOK_SECRET || process.env.JWT_SECRET || 'dev-secret';
+	const secret = process.env.JWT_SECRET || 'dev-secret';
 	const suffix = version > 0 ? `:v${version}` : '';
 	return crypto.createHmac('sha256', secret).update(`${kind}:${workflowId}:${nodeId}${suffix}`).digest('hex').slice(0, 32);
 }

@@ -1,7 +1,6 @@
 const vm = require('node:vm');
 const { resolve } = require('./expressions');
 const { isObject, toItems, unwrap } = require('./items');
-const nodemailer = require('nodemailer');
 const { getCredentialData, getCredentialRecord } = require('./credentials');
 const { createSmtpTransport, authHeadersFor } = require('./credentialTypes');
 const { switchRules, FALLBACK } = require('./ports');
@@ -11,23 +10,6 @@ const MAX_EMAILS_PER_RUN = 20;
 const MAX_WAIT_SECONDS = 60;
 const EMAIL_PATTERN = /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/;
 
-let transporter;
-function getTransporter() {
-	if (!process.env.SMTP_HOST) {
-		throw new Error('SMTP is not configured. Set SMTP_HOST, SMTP_PORT, SMTP_USER and SMTP_PASS in server/.env');
-	}
-	transporter ??= nodemailer.createTransport({
-		host: process.env.SMTP_HOST,
-		port: Number(process.env.SMTP_PORT) || 587,
-		secure: Number(process.env.SMTP_PORT) === 465,
-		auth: process.env.SMTP_USER
-			? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS }
-			: undefined,
-	});
-	return transporter;
-}
-
-const HTTP_TIMEOUT_MS = 10000;
 const CODE_TIMEOUT_MS = 1000;
 const HTTP_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'];
 
@@ -213,18 +195,10 @@ const handlers = {
 		if (items.length > MAX_EMAILS_PER_RUN) {
 			throw new Error(`At most ${MAX_EMAILS_PER_RUN} emails can be sent in one run`);
 		}
-		let mailer;
-		let from;
-		let ownTransport = false;
-		if (params.credential) {
-			const credential = await getCredentialData(params.credential, context.userId, 'smtp');
-			mailer = await createSmtpTransport(credential);
-			from = credential.user;
-			ownTransport = true;
-		} else {
-			mailer = getTransporter();
-			from = process.env.SMTP_FROM || process.env.SMTP_USER;
-		}
+		if (!params.credential) throw new Error('Send Email: select an SMTP credential');
+		const credential = await getCredentialData(params.credential, context.userId, 'smtp');
+		const mailer = await createSmtpTransport(credential);
+		const from = credential.user;
 		const output = [];
 		try {
 			for (const item of items) {
@@ -238,39 +212,7 @@ const handlers = {
 				output.push({ json: { ...item.json, emailSent: true, messageId: info.messageId, to } });
 			}
 		} finally {
-			if (ownTransport) mailer.close();
-		}
-		return { main: output };
-	},
-
-	emailjs: async (params, items) => {
-		if (items.length > MAX_EMAILS_PER_RUN) {
-			throw new Error(`At most ${MAX_EMAILS_PER_RUN} emails can be sent in one run`);
-		}
-		const publicKey = process.env.EMAILJS_PUBLIC_KEY;
-		if (!publicKey) throw new Error('EmailJS is not configured. Set EMAILJS_PUBLIC_KEY in server/.env');
-		if (!params.serviceId || !params.templateId) {
-			throw new Error('Service ID and Template ID are required');
-		}
-		const templateParams = toObject(params.templateParams, 'Template parameters');
-
-		const output = [];
-		for (const item of items) {
-			const response = await fetch('https://api.emailjs.com/api/v1.0/email/send', {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({
-					service_id: params.serviceId,
-					template_id: params.templateId,
-					user_id: publicKey,
-					accessToken: process.env.EMAILJS_PRIVATE_KEY || undefined,
-					template_params: resolve(templateParams, item.json),
-				}),
-				signal: AbortSignal.timeout(HTTP_TIMEOUT_MS),
-			});
-			const text = await response.text();
-			if (!response.ok) throw new Error(`EmailJS error ${response.status}: ${text}`);
-			output.push({ json: { ...item.json, emailSent: true } });
+			mailer.close();
 		}
 		return { main: output };
 	},
