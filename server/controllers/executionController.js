@@ -58,6 +58,7 @@ exports.execute = async (req, res, next) => {
 			error: result.error,
 			startedAt,
 			graph,
+			variables: result.variables,
 		});
 		res.json({ ...result, executionId });
 	} catch (error) {
@@ -83,6 +84,7 @@ exports.latest = async (req, res, next) => {
 			finishedAt: run.finished_at,
 			results: run.results,
 			order: run.order_ids,
+			variables: run.variables || undefined,
 		});
 	} catch (error) {
 		next(error);

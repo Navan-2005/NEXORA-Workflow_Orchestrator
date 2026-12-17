@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { AlertCircle, ChevronDown, ChevronRight, ChevronUp, Pin, PinOff, Terminal } from 'lucide-react';
+import { AlertCircle, ChevronDown, ChevronRight, ChevronUp, Pin, PinOff, Terminal, Variable } from 'lucide-react';
 import Button from '../ui/Button.jsx';
 
 // Flattens the results in run order. Workflow blocks list the steps of their sub-workflow below them.
@@ -111,6 +111,67 @@ function DataView({ items, view }) {
 	return view === 'table' ? <ItemsTable items={items} /> : <JsonTree items={items} />;
 }
 
+const VARIABLES_KEY = '__variables';
+
+function VariablesView({ variables }) {
+	const changes = variables.changes || [];
+	return (
+		<div className="variables-view">
+			<p className="port-title">Final values of this run</p>
+			<div className="data-table-wrap">
+				<table className="data-table">
+					<thead>
+						<tr>
+							<th scope="col">Name</th>
+							<th scope="col">Type</th>
+							<th scope="col">Value</th>
+						</tr>
+					</thead>
+					<tbody>
+						{variables.values.map((item) => (
+							<tr key={item.name}>
+								<td>{item.name}</td>
+								<td>{item.type}</td>
+								<td>{cellText(item.value)}</td>
+							</tr>
+						))}
+					</tbody>
+				</table>
+			</div>
+			<p className="port-title">Changes</p>
+			{changes.length === 0 ? (
+				<p className="hint">No changes.</p>
+			) : (
+				<div className="data-table-wrap">
+					<table className="data-table">
+						<thead>
+							<tr>
+								<th scope="col">Block</th>
+								<th scope="col">Variable</th>
+								<th scope="col">Action</th>
+								<th scope="col">Before</th>
+								<th scope="col">After</th>
+							</tr>
+						</thead>
+						<tbody>
+							{changes.map((change, index) => (
+								<tr key={index}>
+									<td>{change.block}</td>
+									<td>{change.name}</td>
+									<td>{change.operation}</td>
+									<td>{change.operation === 'declare' ? '' : cellText(change.before)}</td>
+									<td>{cellText(change.after)}</td>
+								</tr>
+							))}
+						</tbody>
+					</table>
+				</div>
+			)}
+			{variables.changesTruncated && <p className="hint">Only the first changes are shown.</p>}
+		</div>
+	);
+}
+
 export default function ExecutionPanel({ execution, selectedNodeId, pins = {}, onPin, onUnpin }) {
 	const [manualKey, setManualKey] = useState(null);
 	const [collapsed, setCollapsed] = useState(true);
@@ -127,9 +188,11 @@ export default function ExecutionPanel({ execution, selectedNodeId, pins = {}, o
 
 	const rows = execution ? flatten(execution) : [];
 	const byKey = new Map(rows.map((row) => [row.key, row]));
+	const variables = execution?.variables;
+	const showVariables = Boolean(variables) && manualKey === VARIABLES_KEY;
 	const activeKey =
 		manualKey && byKey.has(manualKey) ? manualKey : byKey.has(selectedNodeId) ? selectedNodeId : rows[0]?.key;
-	const active = byKey.get(activeKey)?.result;
+	const active = showVariables ? null : byKey.get(activeKey)?.result;
 	const activeIsChild = (byKey.get(activeKey)?.depth || 0) > 0;
 	const ok = execution?.status === 'success';
 
@@ -164,7 +227,7 @@ export default function ExecutionPanel({ execution, selectedNodeId, pins = {}, o
 								key={key}
 								type="button"
 								role="tab"
-								aria-selected={key === activeKey}
+								aria-selected={!showVariables && key === activeKey}
 								className="exec-tab"
 								style={{ paddingLeft: 12 + depth * 12 }}
 								onClick={() => setManualKey(key)}
@@ -177,8 +240,15 @@ export default function ExecutionPanel({ execution, selectedNodeId, pins = {}, o
 								)}
 							</button>
 						))}
+						{variables && (
+							<button type="button" role="tab" aria-selected={showVariables} className="exec-tab" onClick={() => setManualKey(VARIABLES_KEY)}>
+								<Variable size={12} aria-hidden="true" />
+								Variables
+							</button>
+						)}
 					</div>
 					<div className="execution-output" role="tabpanel">
+						{showVariables && <VariablesView variables={variables} />}
 						{active?.error && (
 							<p className="banner banner-error" role="alert">
 								<AlertCircle size={16} aria-hidden="true" />

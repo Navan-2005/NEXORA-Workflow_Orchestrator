@@ -1,5 +1,5 @@
 const { pool } = require('../db');
-const { types, tests } = require('../engine/credentialTypes');
+const { types, tests, httpCredentialTypes } = require('../engine/credentialTypes');
 const { encrypt, decrypt } = require('../engine/secrets');
 
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
@@ -41,15 +41,40 @@ function mergeSecrets(type, incoming, stored) {
 }
 
 async function listTypes(req, res) {
-	res.json(Object.entries(types).map(([type, def]) => ({ type, label: def.label, fields: def.fields })));
+	res.json(
+		Object.entries(types).map(([type, def]) => ({
+			type,
+			label: def.label,
+			fields: def.fields,
+			testable: Object.hasOwn(tests, type),
+			http: httpCredentialTypes.includes(type),
+		})),
+	);
+}
+
+// The saved workflows of the user are scanned for the credential ids that their blocks use.
+async function usageCounts(userId) {
+	const { rows } = await pool.query('SELECT name, data FROM workflows WHERE user_id = $1', [userId]);
+	const used = new Map();
+	for (const workflow of rows) {
+		for (const node of workflow.data?.nodes || []) {
+			const id = node?.data?.params?.credential;
+			if (id === undefined || id === null || id === '') continue;
+			const names = used.get(String(id)) || new Set();
+			names.add(workflow.name);
+			used.set(String(id), names);
+		}
+	}
+	return used;
 }
 
 async function list(req, res) {
 	const { rows } = await pool.query(
-		'SELECT id, name, type FROM credentials WHERE owner_id = $1 ORDER BY name',
+		'SELECT id, name, type, created_at, updated_at FROM credentials WHERE owner_id = $1 ORDER BY name',
 		[req.user.id],
 	);
-	res.json(rows);
+	const used = await usageCounts(req.user.id);
+	res.json(rows.map((row) => ({ ...row, usedBy: [...(used.get(String(row.id)) || [])] })));
 }
 
 async function get(req, res) {
@@ -99,6 +124,7 @@ async function test(req, res) {
 	let stored;
 	if (req.body?.id) stored = decrypt((await findOwned(req.body.id, req.user.id)).data);
 	const data = types[type].validate(mergeSecrets(type, req.body?.data ?? {}, stored));
+	if (!tests[type]) throw fail('This credential type has no connection test');
 	try {
 		await tests[type](data);
 		res.json({ ok: true });

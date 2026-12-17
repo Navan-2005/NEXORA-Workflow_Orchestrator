@@ -201,7 +201,7 @@ export default function WorkflowView() {
 				};
 			};
 			const file = {
-				format: 'auto-workflow',
+				format: 'nexora-workflow',
 				version: 1,
 				name,
 				nodes: nodes.filter((node) => node.data?.nodeType && !node.data.subOf).map(clean),

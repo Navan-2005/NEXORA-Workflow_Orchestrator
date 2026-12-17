@@ -22,7 +22,7 @@ const shrink = (results) =>
 // Only editor runs feed "Run from here" and pins, so automatic runs never replace them.
 async function latestManualRun(workflowId, userId) {
 	const { rows } = await db.query(
-		`SELECT id, status, results, order_ids, error, finished_at FROM executions
+		`SELECT id, status, results, order_ids, error, finished_at, variables FROM executions
 		 WHERE workflow_id = $1 AND owner_id = $2 AND mode = 'manual' ORDER BY id DESC LIMIT 1`,
 		[workflowId, userId],
 	);
@@ -54,10 +54,10 @@ function snapshotOf(graph) {
 	return JSON.stringify(snapshot).length > MAX_SNAPSHOT_BYTES ? null : snapshot;
 }
 
-async function saveRun({ workflowId, userId, mode, status, results, order, error, startedAt, graph }) {
+async function saveRun({ workflowId, userId, mode, status, results, order, error, startedAt, graph, variables }) {
 	const saved = await db.query(
-		`INSERT INTO executions (workflow_id, owner_id, status, results, order_ids, error, started_at, mode, workflow_snapshot)
-		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
+		`INSERT INTO executions (workflow_id, owner_id, status, results, order_ids, error, started_at, mode, workflow_snapshot, variables)
+		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
 		[
 			workflowId,
 			userId,
@@ -68,6 +68,7 @@ async function saveRun({ workflowId, userId, mode, status, results, order, error
 			startedAt,
 			mode,
 			graph ? JSON.stringify(snapshotOf(graph)) : null,
+			variables ? JSON.stringify(variables) : null,
 		],
 	);
 	// Editor runs and automatic runs (webhook and schedule) have separate limits.
@@ -139,6 +140,7 @@ async function runAutomatic(workflow, { mode, nodeId, items }) {
 			error: result.error,
 			startedAt,
 			graph,
+			variables: result.variables,
 		});
 		return { ...result, executionId };
 	} finally {

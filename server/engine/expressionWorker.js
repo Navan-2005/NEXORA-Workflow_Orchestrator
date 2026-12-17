@@ -19,6 +19,7 @@ const BOOTSTRAP = `
 	});
 	globalThis.$json = data.json;
 	globalThis.$input = wrap(data.input || []);
+	globalThis.$vars = data.vars || {};
 	globalThis.$ = (name) => {
 		const items = data.blocks[String(name)];
 		if (!items) throw new Error('The block "' + name + '" has no output here. It must run before this block.');

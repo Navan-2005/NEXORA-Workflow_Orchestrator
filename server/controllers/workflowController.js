@@ -205,7 +205,7 @@ const importError = (message) => Object.assign(new Error(message), { status: 400
 
 // Keeps only the known fields of a workflow file, so a file cannot add other data.
 function cleanImport(file, knownTypes) {
-	if (!isPlainObject(file) || file.format !== 'auto-workflow') throw importError('This file is not an exported workflow');
+	if (!isPlainObject(file) || !['nexora-workflow', 'auto-workflow'].includes(file.format)) throw importError('This file is not an exported workflow');
 	if (file.version !== 1) throw importError('This file version is not supported');
 	const rawNodes = Array.isArray(file.nodes) ? file.nodes : [];
 	if (!rawNodes.length) throw importError('The file has no blocks');
@@ -378,7 +378,7 @@ exports.clearHistory = async (req, res, next) => {
 exports.runById = async (req, res, next) => {
 	try {
 		const { rows } = await db.query(
-			`SELECT id, mode, status, error, results, order_ids, started_at, finished_at, workflow_snapshot FROM executions
+			`SELECT id, mode, status, error, results, order_ids, started_at, finished_at, workflow_snapshot, variables FROM executions
 			 WHERE id = $1 AND workflow_id = $2 AND owner_id = $3`,
 			[Number(req.params.runId) || 0, req.params.id, req.user.id],
 		);
@@ -394,6 +394,7 @@ exports.runById = async (req, res, next) => {
 			results: run.results,
 			order: run.order_ids,
 			snapshot: run.workflow_snapshot,
+			variables: run.variables || undefined,
 		});
 	} catch (error) {
 		next(error);

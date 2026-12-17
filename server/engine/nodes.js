@@ -2,9 +2,10 @@ const vm = require('node:vm');
 const { resolve } = require('./expressions');
 const { isObject, toItems, unwrap } = require('./items');
 const nodemailer = require('nodemailer');
-const { getCredentialData } = require('./credentials');
-const { createSmtpTransport } = require('./credentialTypes');
+const { getCredentialData, getCredentialRecord } = require('./credentials');
+const { createSmtpTransport, authHeadersFor } = require('./credentialTypes');
 const { switchRules, FALLBACK } = require('./ports');
+const variables = require('./variables');
 
 const MAX_EMAILS_PER_RUN = 20;
 const MAX_WAIT_SECONDS = 60;
@@ -89,25 +90,30 @@ const handlers = {
 		return { main: toItems(Array.isArray(sample) ? sample.map(shaped) : shaped(sample)) };
 	},
 
-	http: async (params, items) => {
+	http: async (params, items, context = {}) => {
 		const method = (params.method || 'GET').toUpperCase();
 		if (!HTTP_METHODS.includes(method)) throw new Error(`Unsupported method "${method}"`);
 		const headers = toObject(params.headers, 'Headers');
 		const body = parseJson(params.body, 'Body', undefined);
 		const timeoutMs = Math.min(Math.max(Number(params.timeout) || 10, 1), 60) * 1000;
+		const credential = params.credential ? await getCredentialRecord(params.credential, context.userId) : null;
 
 		const output = [];
 		for (const item of items) {
 			const url = resolve(params.url || '', item.json);
 			if (!/^https?:\/\//i.test(url)) throw new Error('URL must start with http:// or https://');
 			const hasBody = body !== undefined && method !== 'GET';
+			const authHeaders = credential ? authHeadersFor(credential.type, credential.data, url) : {};
 			const response = await fetch(url, {
 				method,
 				headers: {
 					...(hasBody ? { 'Content-Type': 'application/json' } : {}),
 					...resolve(headers, item.json),
+					...authHeaders,
 				},
 				body: hasBody ? JSON.stringify(resolve(body, item.json)) : undefined,
+				// A redirect could move the token to another host, so a request with a credential does not follow it.
+				redirect: credential ? 'manual' : 'follow',
 				signal: AbortSignal.timeout(timeoutMs),
 			});
 			const text = await response.text();
@@ -268,6 +274,10 @@ const handlers = {
 		}
 		return { main: output };
 	},
+
+	variable: async (params, items, context = {}) => variables.declare(params, items, context),
+
+	setvariable: async (params, items, context = {}) => variables.change(params, items, context),
 
 	set: async (params, items) => {
 		const values = toObject(params.values, 'Values');

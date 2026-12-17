@@ -4,6 +4,7 @@ import ProtectedRoute from './app/components/ProtectedRoute.jsx';
 import SigninView from './app/views/SigninView.jsx';
 import SignupView from './app/views/SignupView.jsx';
 import WorkflowsView from './app/views/WorkflowsView.jsx';
+import CredentialsView from './app/views/CredentialsView.jsx';
 import WorkflowView from './app/views/WorkflowView.jsx';
 import HistoryView from './app/views/HistoryView.jsx';
 import BlocksView from './app/views/BlocksView.jsx';
@@ -21,6 +22,7 @@ export default function App() {
 					<Route path="/workflows/:id" element={<WorkflowView />} />
 					<Route path="/workflows/:id/history" element={<HistoryView />} />
 					<Route path="/blocks" element={<BlocksView />} />
+					<Route path="/credentials" element={<CredentialsView />} />
 				</Route>
 			</Route>
 			<Route path="*" element={<NotFoundView />} />

@@ -31,7 +31,7 @@ export default function AuthForm({ title, submitLabel, onSubmit, altText, altLin
 					<span className="brand-logo">
 						<Workflow size={16} aria-hidden="true" />
 					</span>
-					Workflow Automation
+					Nexora
 				</div>
 				<h1>{title}</h1>
 				{error && (

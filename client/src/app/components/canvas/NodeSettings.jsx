@@ -5,7 +5,7 @@ import { ChevronDown, ChevronRight, PanelRightClose, PanelRightOpen, Pin, PinOff
 import PinDataModal from './PinDataModal.jsx';
 import DynamicPicker from './DynamicPicker.jsx';
 import { isFieldReference } from '../../lib/inputs.js';
-import { listCredentials } from '../../api/credentials.js';
+import { listCredentials, listCredentialTypes } from '../../api/credentials.js';
 import CredentialModal from '../credentials/CredentialModal.jsx';
 import { getWebhookTest, getWorkflows, listenWebhookTest, stopWebhookTest } from '../../api/workflows.js';
 import { useNodeTypes } from '../../stores/NodeTypesContext.jsx';
@@ -31,6 +31,17 @@ const REQUIRED_FIELDS = {
 	email: ['to'],
 	emailjs: ['serviceId', 'templateId'],
 	subworkflow: ['workflowId'],
+	variable: ['name'],
+	setvariable: ['variable'],
+};
+
+// The types that each Set Variable operation works with. The server checks the same rules.
+const OPERATIONS_BY_TYPE = {
+	set: ['string', 'number', 'boolean', 'object', 'array', 'any'],
+	add: ['number'],
+	subtract: ['number'],
+	append: ['string'],
+	push: ['array'],
 };
 
 // Code fields do not read expressions.
@@ -58,49 +69,58 @@ function WorkflowSelect({ value, onChange }) {
 	);
 }
 
-// Lists the credentials of the user for one type. The block stores only the credential id.
-// Credentials are created and edited here, in the settings of the block that needs them.
-const NEW_CREDENTIAL = '__new__';
+// Lists the credentials of the user for one or more types. The block stores only the credential id.
+// Credentials are created and edited here, or on the Credentials page.
+const NEW_CREDENTIAL = '__new__:';
 
-function CredentialSelect({ credentialType, value, onChange }) {
+function CredentialSelect({ credentialType, credentialTypes, value, onChange }) {
+	const accepted = credentialTypes || [credentialType];
+	const acceptedKey = accepted.join(',');
 	const [credentials, setCredentials] = useState([]);
+	const [labels, setLabels] = useState({});
 	const [dialog, setDialog] = useState(null);
 
 	const load = () =>
 		listCredentials()
-			.then((list) => setCredentials(list.filter((item) => item.type === credentialType)))
+			.then((list) => setCredentials(list.filter((item) => accepted.includes(item.type))))
 			.catch(() => setCredentials([]));
 
 	useEffect(() => {
 		load();
-	}, [credentialType]);
+		listCredentialTypes()
+			.then((list) => setLabels(Object.fromEntries(list.map((item) => [item.type, item.label]))))
+			.catch(() => setLabels({}));
+	}, [acceptedKey]);
 
 	const close = () => setDialog(null);
-	const selected = credentials.some((item) => String(item.id) === String(value));
+	const current = credentials.find((item) => String(item.id) === String(value));
+	const handleChange = (next) =>
+		next.startsWith(NEW_CREDENTIAL) ? setDialog({ id: null, type: next.slice(NEW_CREDENTIAL.length) }) : onChange(next);
 
 	return (
 		<div className="credential-picker">
-			<select
-				value={selected ? String(value) : ''}
-				onChange={(e) => (e.target.value === NEW_CREDENTIAL ? setDialog({ id: null }) : onChange(e.target.value))}
-			>
-				<option value="">None (use the server settings)</option>
+			<select value={current ? String(value) : ''} onChange={(e) => handleChange(e.target.value)}>
+				<option value="">{accepted.includes('smtp') ? 'None (use the server settings)' : 'None'}</option>
 				{credentials.map((item) => (
 					<option key={item.id} value={String(item.id)}>
-						{item.name}
+						{accepted.length > 1 ? `${item.name} (${labels[item.type] || item.type})` : item.name}
 					</option>
 				))}
-				<option value={NEW_CREDENTIAL}>+ Create new credential</option>
+				{accepted.map((type) => (
+					<option key={type} value={NEW_CREDENTIAL + type}>
+						{accepted.length > 1 ? `+ New ${labels[type] || type} credential` : '+ Create new credential'}
+					</option>
+				))}
 			</select>
-			{selected && (
-				<Button size="sm" onClick={() => setDialog({ id: value })}>
+			{current && (
+				<Button size="sm" onClick={() => setDialog({ id: value, type: current.type })}>
 					Edit credential
 				</Button>
 			)}
 			{dialog &&
 				createPortal(
 					<CredentialModal
-						credentialType={credentialType}
+						credentialType={dialog.type}
 						credentialId={dialog.id}
 						onClose={close}
 						onSaved={async (id) => {
@@ -258,7 +278,7 @@ function errorFor(definition, field, value) {
 	return '';
 }
 
-function ParamField({ definition, field, value, error, onChange, onTouch, inputSources }) {
+function ParamField({ definition, field, value, error, onChange, onTouch, inputSources, variables = [], selectedVariable }) {
 	const showExpression = (field.type === 'text' || field.type === 'textarea') && !NO_EXPRESSION.includes(field.name);
 	// Mode: Fixed text, Dynamic (one picked field) or Expression (JavaScript in {{ }}). The saved value is the same text in all modes.
 	const [picked, setPicked] = useState(null);
@@ -301,9 +321,22 @@ function ParamField({ definition, field, value, error, onChange, onTouch, inputS
 		<Field label={label} help={help || undefined} error={error} action={toggle || undefined}>
 			{mode === 'dynamic' ? (
 				<DynamicPicker value={text} sources={inputSources} onPick={onChange} onClear={() => onChange('')} />
+			) : field.type === 'variable' ? (
+				<select value={value || ''} onBlur={onTouch} onChange={(e) => onChange(e.target.value)}>
+					<option value="">Select a variable…</option>
+					{value && !variables.some((item) => item.id === value) && <option value={value}>Missing variable</option>}
+					{variables.map((item) => (
+						<option key={item.id} value={item.id}>
+							{item.name} ({item.type})
+						</option>
+					))}
+				</select>
 			) : field.type === 'select' ? (
 				<select value={value} onBlur={onTouch} onChange={(e) => onChange(e.target.value)}>
-					{field.options.map((option) => (
+					{(field.name === 'operation' && definition.type === 'setvariable' && selectedVariable
+						? field.options.filter((option) => OPERATIONS_BY_TYPE[option].includes(selectedVariable.type))
+						: field.options
+					).map((option) => (
 						<option key={option}>{option}</option>
 					))}
 				</select>
@@ -330,7 +363,7 @@ function ParamField({ definition, field, value, error, onChange, onTouch, inputS
 			) : field.type === 'workflow' ? (
 				<WorkflowSelect value={value} onChange={onChange} />
 			) : field.type === 'credential' ? (
-				<CredentialSelect credentialType={field.credentialType} value={value} onChange={onChange} />
+				<CredentialSelect credentialType={field.credentialType} credentialTypes={field.credentialTypes} value={value} onChange={onChange} />
 			) : field.type === 'keyvalue' ? (
 				<KeyValueEditor value={value} onChange={onChange} onBlur={onTouch} />
 			) : field.type === 'rules' ? (
@@ -341,7 +374,7 @@ function ParamField({ definition, field, value, error, onChange, onTouch, inputS
 }
 
 // The fields of one node. It remounts for each node, so the "touched" state starts empty.
-function NodeFields({ node, definition, onChange, inputSources }) {
+function NodeFields({ node, definition, onChange, inputSources, variables = [] }) {
 	const [touched, setTouched] = useState({});
 	const [optionsOpen, setOptionsOpen] = useState(false);
 	const [errorsOpen, setErrorsOpen] = useState(false);
@@ -365,7 +398,15 @@ function NodeFields({ node, definition, onChange, inputSources }) {
 				value={params[field.name]}
 				error={error}
 				inputSources={inputSources}
-				onChange={(value) => setParam(field.name, value)}
+				variables={variables}
+				selectedVariable={variables.find((item) => item.id === params.variable)}
+				onChange={(value) => {
+					if (field.type !== 'variable') return setParam(field.name, value);
+					// A new variable may not support the chosen operation, so the operation goes back to set.
+					const type = variables.find((item) => item.id === value)?.type;
+					const allowed = !type || OPERATIONS_BY_TYPE[params.operation]?.includes(type);
+					onChange(node.id, { params: { ...params, variable: value, ...(allowed ? {} : { operation: 'set' }) } });
+				}}
 				onTouch={() => touch(field.name)}
 			/>
 		);
@@ -576,7 +617,7 @@ function WebhookUrl({ node, trigger, tools, onChange }) {
 	);
 }
 
-export default function NodeSettings({ node, onChange, onDelete, onClose, onRunFrom, pin, onPin, onUnpin, trigger, webhookTools, inputSources = [] }) {
+export default function NodeSettings({ node, onChange, onDelete, onClose, onRunFrom, pin, onPin, onUnpin, trigger, webhookTools, inputSources = [], variables = [] }) {
 	const { getNodeType } = useNodeTypes();
 	const [pinOpen, setPinOpen] = useState(false);
 	const [width, setWidth] = useState(340);
@@ -648,7 +689,7 @@ export default function NodeSettings({ node, onChange, onDelete, onClose, onRunF
 			<div className="ns-body">
 				{!node && <p className="hint">Select a node to edit its settings.</p>}
 				{node && !definition && <p className="error">Unknown node type "{node.data.nodeType}".</p>}
-				{node && definition && <NodeFields key={node.id} node={node} definition={definition} onChange={onChange} inputSources={inputSources} />}
+				{node && definition && <NodeFields key={node.id} node={node} definition={definition} onChange={onChange} inputSources={inputSources} variables={variables} />}
 				{node && definition?.type === 'webhook' && <WebhookUrl key={node.id} node={node} trigger={trigger} tools={webhookTools} onChange={onChange} />}
 				{node && definition && pin !== undefined && (
 					<div className="pin-box">

@@ -21,7 +21,7 @@ import ExecutionPanel from './ExecutionPanel.jsx';
 import { useNodeTypes } from '../../stores/NodeTypesContext.jsx';
 import { useFeedback } from '../ui/Feedback.jsx';
 import { FALLBACK, portsOf, rulesOf } from '../../lib/ports.js';
-import { inputSourcesOf } from '../../lib/inputs.js';
+import { inputSourcesOf, variablesFor } from '../../lib/inputs.js';
 
 const nodeTypes = { custom: CanvasNode, frame: SubFrame };
 
@@ -264,6 +264,7 @@ function Canvas({ initialNodes, initialEdges, graphRef, execution, running = fal
 		() => (selectedNode ? inputSourcesOf(selectedNode.id, nodes, edges, execution, pins) : []),
 		[selectedNode, nodes, edges, execution, pins],
 	);
+	const variables = useMemo(() => (selectedNode ? variablesFor(selectedNode.id, nodes) : []), [selectedNode, nodes]);
 
 	// A new block goes into an expanded copy when it is dropped inside the frame or when a block of that copy is selected.
 	const createNode = useCallback(
@@ -475,6 +476,7 @@ function Canvas({ initialNodes, initialEdges, graphRef, execution, running = fal
 					trigger={selectedNode ? triggers.find((item) => item.nodeId === selectedNode.id) : undefined}
 					webhookTools={webhookTools}
 					inputSources={inputSources}
+					variables={variables}
 				/>
 			</div>
 			<ExecutionPanel execution={execution} selectedNodeId={selectedNode?.id} pins={pins} onPin={onPin} onUnpin={onUnpin} />

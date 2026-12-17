@@ -20,11 +20,12 @@ export default function MainLayout() {
 					<span className="brand-logo">
 						<Workflow size={16} aria-hidden="true" />
 					</span>
-					Workflow Automation
+					Nexora
 				</Link>
 				<nav className="nav" aria-label="Main">
 					<NavLink to="/workflows">Workflows</NavLink>
 					<NavLink to="/blocks">Blocks</NavLink>
+					<NavLink to="/credentials">Credentials</NavLink>
 				</nav>
 				<div className="header-user">
 					<span className="email" title={user.email}>

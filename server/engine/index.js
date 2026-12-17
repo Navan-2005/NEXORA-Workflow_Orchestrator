@@ -6,6 +6,7 @@ const { getDefinitions } = require('./blocks');
 const { validateOutputs } = require('./items');
 const { portsOf, portLabels } = require('./ports');
 const { runFunctionBlock } = require('./functionBlock');
+const { createStore, summary } = require('./variables');
 
 const MAX_NODES = 100;
 const MAX_DEPTH = 3;
@@ -142,6 +143,7 @@ async function executeWorkflow({ nodes, edges }, ctx = {}) {
 		dryRun: ctx.dryRun || false,
 		pins: ctx.pins || {},
 		triggerData: ctx.triggerData,
+		vars: ctx.vars || createStore(),
 	};
 	const definitions = new Map((await getDefinitions(ctx.userId)).map((item) => [item.type, item]));
 	const START_TYPES = new Set(
@@ -376,12 +378,13 @@ async function executeWorkflow({ nodes, edges }, ctx = {}) {
 								? (p, i) => runFunctionBlock(definition, p, i)
 								: (p, i) => runCustomBlock(definition, p, i);
 						if (!handler) throw new Error(`Unknown node type "${type}"`);
-						outputs = await handler(params, incoming, { userId: ctx.userId, inputs: portInputs.get(node.id) });
+						outputs = await handler(params, incoming, { userId: ctx.userId, inputs: portInputs.get(node.id), store: ctx.vars, nodeId: node.id, blockName: name });
 					}
 					outputs = validateOutputs(outputs, ports, name);
 				};
 				const scope = {
 					input: incoming,
+					vars: ctx.vars.values,
 					block: (blockName) => {
 						const done = Object.values(results).find((item) => item.name === blockName && item.status === 'success');
 						return done?.items;
@@ -454,7 +457,9 @@ async function executeWorkflow({ nodes, edges }, ctx = {}) {
 	if (status !== 'error' && processed < nodes.length) {
 		return { status: 'error', error: 'The workflow contains a loop', results, order };
 	}
-	return { status, ...(failure && (ctx.depth > 0 || ctx.isBody) && { error: failure }), results, order };
+	// Only the main run reports the variables. Sub-workflows and loop rounds share the same store.
+	const variables = ctx.depth === 0 && !ctx.isBody ? summary(ctx.vars) : null;
+	return { status, ...(failure && (ctx.depth > 0 || ctx.isBody) && { error: failure }), results, order, ...(variables && { variables }) };
 }
 
 module.exports = { executeWorkflow };

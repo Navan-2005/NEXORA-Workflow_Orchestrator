@@ -112,9 +112,11 @@ export default function CredentialModal({ credentialType, credentialId, onSaved,
 						</Button>
 					)}
 					<span className="spacer" />
-					<Button loading={busy === 'test'} disabled={disabled} onClick={test}>
-						Test
-					</Button>
+					{type?.testable && (
+						<Button loading={busy === 'test'} disabled={disabled} onClick={test}>
+							Test
+						</Button>
+					)}
 					<Button onClick={onClose}>Cancel</Button>
 					<Button type="submit" variant="primary" loading={busy === 'save'} disabled={disabled}>
 						Save

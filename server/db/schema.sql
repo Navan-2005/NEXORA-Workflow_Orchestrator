@@ -67,3 +67,4 @@ ALTER TABLE workflows ADD COLUMN IF NOT EXISTS active BOOLEAN NOT NULL DEFAULT f
 ALTER TABLE executions ADD COLUMN IF NOT EXISTS mode TEXT NOT NULL DEFAULT 'manual';
 CREATE INDEX IF NOT EXISTS executions_mode_idx ON executions (workflow_id, mode, id DESC);
 ALTER TABLE executions ADD COLUMN IF NOT EXISTS workflow_snapshot JSONB;
+ALTER TABLE executions ADD COLUMN IF NOT EXISTS variables JSONB;

@@ -15,7 +15,7 @@ export function expressionFor(base, path) {
 	return `{{ ${text} }}`;
 }
 
-const REFERENCE = /^\{\{\s*(\$json|\$\('(?:[^'\\]|\\.)*'\)\.json)((?:\.[A-Za-z_$][\w$]*|\[\d+\]|\["(?:[^"\\]|\\.)*"\])*)\s*\}\}$/;
+const REFERENCE = /^\{\{\s*(\$json|\$vars|\$\('(?:[^'\\]|\\.)*'\)\.json)((?:\.[A-Za-z_$][\w$]*|\[\d+\]|\["(?:[^"\\]|\\.)*"\])*)\s*\}\}$/;
 
 // True when the text is exactly one field reference, as the Dynamic picker writes it.
 export const isFieldReference = (text) => REFERENCE.test(String(text ?? '').trim());
@@ -62,8 +62,51 @@ function itemsOf(node, edge, execution, pins) {
 	return [];
 }
 
+const SAMPLE = { string: '', number: 0, boolean: false, object: {}, array: [], any: null };
+
+// The Variable blocks that a block can use. A block in an expanded Workflow copy sees its own copy and the main workflow.
+// The id is the id that the engine knows, so the prefix of a copy is removed.
+export function variablesFor(nodeId, nodes) {
+	const scope = nodes.find((node) => node.id === nodeId)?.data?.subOf;
+	const prefix = scope ? `sub:${scope}:` : '';
+	return nodes
+		.filter((node) => node.data?.nodeType === 'variable' && !node.data?.isFrame && (!node.data.subOf || node.data.subOf === scope))
+		.map((node) => ({
+			id: node.data.subOf ? node.id.slice(prefix.length) : node.id,
+			name: String(node.data.params?.name ?? '').trim(),
+			type: node.data.params?.varType || 'string',
+			initial: node.data.params?.value,
+		}))
+		.filter((variable) => variable.name);
+}
+
+function sampleOf(variable) {
+	const text = String(variable.initial ?? '');
+	if (text && !text.includes('{{')) {
+		try {
+			const parsed = JSON.parse(text);
+			if (variable.type !== 'string') return parsed;
+		} catch {
+			// The initial value is not JSON, so the type default is used.
+		}
+		if (variable.type === 'string') return text;
+	}
+	return SAMPLE[variable.type] ?? null;
+}
+
 // The blocks before a block, nearest first. Each one has the sample items and the expression base that reaches its data.
+// The Variables of the workflow come last.
 export function inputSourcesOf(nodeId, nodes, edges, execution, pins) {
+	const sources = blockSources(nodeId, nodes, edges, execution, pins);
+	const variables = variablesFor(nodeId, nodes);
+	if (variables.length) {
+		const json = Object.fromEntries(variables.map((variable) => [variable.name, sampleOf(variable)]));
+		sources.push({ id: '__variables', name: 'Variables', base: '$vars', items: [{ json }], direct: false });
+	}
+	return sources;
+}
+
+function blockSources(nodeId, nodes, edges, execution, pins) {
 	// A block in an expanded Workflow copy only sees the blocks of that copy. Its results are in the run of the Workflow block.
 	const scope = nodes.find((node) => node.id === nodeId)?.data?.subOf;
 	if (scope) {

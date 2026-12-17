@@ -79,8 +79,14 @@
 		"color": "#8e44ad",
 		"inputs": 1,
 		"outputs": ["main"],
-		"params": { "method": "GET", "url": "", "headers": [], "body": "", "timeout": 30 },
+		"params": { "credential": "", "method": "GET", "url": "", "headers": [], "body": "", "timeout": 30 },
 		"fields": [
+			{
+				"name": "credential",
+				"label": "Credential",
+				"type": "credential",
+				"credentialTypes": ["bearer", "basic", "header", "github", "azuredevops"]
+			},
 			{ "name": "method", "label": "Method", "type": "select", "options": ["GET", "POST", "PUT", "PATCH", "DELETE"] },
 			{ "name": "url", "label": "URL", "type": "text", "placeholder": "https://example.com/api" },
 			{ "name": "headers", "label": "Headers", "type": "keyvalue" },
@@ -221,6 +227,54 @@
 		"params": { "values": [{ "key": "newField", "value": "{{ $json.value }}" }] },
 		"fields": [
 			{ "name": "values", "label": "Fields to set", "description": "Adds these fields to every item.", "type": "keyvalue" }
+		]
+	},
+	{
+		"type": "variable",
+		"label": "Variable",
+		"color": "#9b59b6",
+		"inputs": 1,
+		"outputs": ["main"],
+		"params": { "name": "myVariable", "varType": "string", "value": "" },
+		"fields": [
+			{
+				"name": "name",
+				"label": "Variable name",
+				"description": "Use it in expressions as $vars.name. Start with a letter, then use letters, digits or _.",
+				"type": "text"
+			},
+			{
+				"name": "varType",
+				"label": "Type",
+				"description": "The type cannot change during the run. Use any for a value of any type.",
+				"type": "select",
+				"options": ["string", "number", "boolean", "object", "array", "any"]
+			},
+			{
+				"name": "value",
+				"label": "Initial value",
+				"description": "Empty gives the default: empty text, 0, false, {}, [] or null. Object and array need JSON. The variable lasts for one run.",
+				"type": "text"
+			}
+		]
+	},
+	{
+		"type": "setvariable",
+		"label": "Set Variable",
+		"color": "#9b59b6",
+		"inputs": 1,
+		"outputs": ["main"],
+		"params": { "variable": "", "operation": "set", "value": "" },
+		"fields": [
+			{ "name": "variable", "label": "Variable", "type": "variable" },
+			{
+				"name": "operation",
+				"label": "Operation",
+				"description": "set: replace the value. add and subtract: number variables. append: text variables. push: array variables.",
+				"type": "select",
+				"options": ["set", "add", "subtract", "append", "push"]
+			},
+			{ "name": "value", "label": "Value", "type": "text" }
 		]
 	},
 	{

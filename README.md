@@ -1,7 +1,7 @@
-# Auto: a small workflow automation app
+# Nexora: a workflow automation app
 
-Auto is a small tool in plain JavaScript. You build a workflow from blocks on a canvas, connect the blocks, and run the workflow.
-n8n inspired it. It does not use n8n code. It is a learning project and not a replacement for n8n.
+Nexora is a small tool in plain JavaScript. You build a workflow from blocks on a canvas, connect the blocks, and run the workflow.
+n8n inspired it. It does not use n8n code. See "Benefits of Nexora compared with n8n" for the points where it does better.
 
 - `server/`: Express API with Postgres storage and the run engine.
 - `client/`: React app (Vite) with the canvas editor.
@@ -14,7 +14,7 @@ n8n inspired it. It does not use n8n code. It is a learning project and not a re
 - Run a workflow and see the output of each block.
 - Run a workflow **from any block** (Run from here), and **pin** the output of a block so the block does not run again in test runs.
 - Create and edit block types in a **Blocks** tab: copy a built-in block, or write a new **function block** in JavaScript.
-- Save mail credentials (SMTP) from inside the Send Email block. They are encrypted in the database.
+- Save credentials once on the **Credentials** page (top menu), or from inside a block. They are encrypted in the database and every block in any of your workflows can use them. Types: GitHub token, Azure DevOps PAT, API token (Bearer), Basic auth, custom header and SMTP. See "Credentials".
 - Use a **Workflow** block to run another workflow inside a workflow.
 - Use a **Loop** block to repeat blocks.
 
@@ -77,7 +77,7 @@ The server scripts run Node with `--use-system-ca`. This lets Node trust the cer
 ## Folder structure
 
 ```
-auto/
+nexora/   (the project folder; it is still named `auto/` on disk, and you can rename it)
   server/
     index.js            Starts Express, the DB setup and the API
     auth/               JWT helpers and the login middleware
@@ -152,8 +152,32 @@ Built-in blocks (added from `nodeDefinitions.json` when the server starts):
 | Wait | Pauses the run for a number of seconds or minutes (up to 60 seconds), then sends the same items on. |
 | Merge | Joins two branches into one list. It has two inputs. Modes: **append** (input 1 items, then input 2 items), **position** (item 1 with item 1, and so on; the option "keep" also keeps unpaired items), **field** (joins items that have the same value in a field; "keep1" also keeps unmatched items of input 1). If both items have the same field, the value from input 2 wins. The Input tab of the output panel shows each input separately. |
 | Switch | Sends each item to the first rule that matches (up to 10 rules). Each rule has its own output. Items that match no rule go to the **Fallback** output. Rules use the same operators as IF. |
+| Variable | Declares a variable for the run. You set the **name**, the **type** (string, number, boolean, object, array or any) and an optional **initial value**. Empty gives the default (empty text, 0, false, `{}`, `[]`, null). The items pass through unchanged. See "Variables" below. |
+| Set Variable | Changes a variable. The **Variable** list shows the Variable blocks of the workflow. **Operations:** set (all types), add and subtract (number), append (string), push (array). The list of operations depends on the type. The items pass through unchanged. |
 
 Values in settings can use `{{ $json.field }}` to read data from the item.
+
+## Credentials
+
+- The **Credentials** page lists your saved credentials. Add, edit, delete and test them there. A credential belongs to your account, so blocks in every workflow can pick it. The list shows which workflows use each credential, and the delete dialog warns you.
+- Types: **API token (Bearer)** (header name and prefix can change), **Basic auth**, **Custom header**, **GitHub token**, **Azure DevOps PAT** (sent as Basic auth with an empty user) and **SMTP**.
+- The HTTP Request block has a **Credential** field. The server adds the auth header when the block runs. The token does not enter the items, the run history or the export.
+- **Allowed hosts**: a comma separated list. The block sends the token only to these hosts (`*.example.com` matches sub-domains). A request to another host fails. GitHub and Azure DevOps credentials start with `api.github.com` and `dev.azure.com`. An empty list allows any host.
+- A request with a credential does not follow redirects, so the token cannot move to another host. The block returns the 3xx response.
+- **Test** works for GitHub, Azure DevOps (needs the organization) and SMTP.
+- Secret values are never sent back to the browser. When you edit, leave a secret empty to keep the saved value.
+
+## Variables
+
+- A variable lasts for one run. A new run starts again from the initial value.
+- Each run saves its final values and a list of changes (block, action, before, after) in the run history. Open the **Variables** tab in the output panel, or open the run in History. The list keeps the first 200 changes, and a value over 2000 characters shows as "too large to show". Runs with no Variable block save nothing.
+- Read a variable in any expression with `{{ $vars.name }}`. The Dynamic tab lists them in the **Variables** group.
+- A Variable block must run before a block reads or changes the variable. A block that changes a variable without a declaration fails with a message. In a "Run from here" run, a Variable block that does not run is not declared.
+- The type is fixed. A value that does not fit fails the block (text such as `5` fits a number). Fixed text for object, array and any is read as JSON (for any, text that is not JSON stays text).
+- Names are unique in a run. A Variable block that runs again (for example in a loop) keeps the current value.
+- A Workflow block shares the variables of the run. A block inside it can read and change the variables of the main workflow.
+- `$vars` is a read-only copy in expressions. Changing it in an expression does not change the variable. Use Set Variable.
+- Limits: 50 variables, and about 500 KB of values in total.
 
 ## How a run works
 
@@ -278,29 +302,64 @@ The **History** button in the toolbar opens `/workflows/:id/history`.
 
 - The server runs one process. Two copies of the server would run each schedule twice.
 - A run that hits the time limit is marked as failed, but its code keeps running until it ends.
-- Credentials exist for SMTP only. Other keys that you type into block settings are saved in the workflow.
+- Credentials: HTTP Request blocks and Send Email blocks can use them. Other keys that you type into block settings are saved in the workflow.
 - Editor runs keep only the last 5 runs. Automatic runs keep the last 200.
 - All users can edit all custom blocks.
 - Custom block code runs in a worker thread with a restricted `vm` context. It is not a full security boundary. Do not run code from people that you do not trust.
 - Almost no automated tests.
 
-## Benefits of Auto compared with n8n
+## Benefits of Nexora compared with n8n
 
-Auto is not a replacement for n8n. It gives you a small base that you can read and change. These are the points where its design is an advantage:
+Nexora is not a replacement for n8n. It is a small base that you can read and change, made for organisations that host it themselves. These are the points where its design is an advantage.
 
-| Area | Auto | n8n |
+### Building and changing blocks
+
+| Area | Nexora | n8n |
 | --- | --- | --- |
-| Size and set-up | Two folders, plain JavaScript, and one Postgres database. You can read the whole engine in an afternoon. | A large monorepo with many packages, TypeScript and a long build. |
-| Custom blocks | Write a reusable block in the app (Blocks tab) in plain JavaScript. It is available at once, with its own settings form. No build step, no package. | The Code node runs your own JavaScript in one workflow. A reusable custom node is a package with TypeScript and a build, or a community node. |
-| Copy and change a built-in block | One click copies a built-in block, and you change its settings and code. | Built-in nodes cannot be edited in the app. |
-| One fixed data format | Every block gets and returns items like `{ json: {...} }`. The engine checks the output and shows a clear error. | Also uses items, with many more options (binary data, paired items). |
+| Custom blocks | Write a reusable block in the app (**Blocks** tab) in plain JavaScript. It is available at once, with its own settings form. No build step, no package. | The Code node runs your own JavaScript in one workflow. A reusable custom node is a package with TypeScript and a build, or a community node. |
+| Edit built-in blocks | One click copies a built-in block, and you change its settings and code. | Built-in nodes cannot be edited in the app. |
+| One fixed data format | Every block gets and returns items like `{ json: {...} }`. The engine checks the output and shows a clear error. | Also uses items, with more options (binary data, paired items). |
+
+### Using data from earlier blocks
+
+| Area | Nexora | n8n |
+| --- | --- | --- |
+| Fixed, Dynamic or Expression | Each field has three modes. **Dynamic** shows a list of the earlier blocks and their output fields. You pick a field and you never type `{{ $json }}`. It also works inside an expanded Workflow block. | You write expressions, or drag a field from the input panel. |
+| Safe expressions | Expressions run in a separate worker with a time limit and size limits. A name that does not exist fails the block with a clear message. | Expressions run in the main process with a security layer. |
+| Variables | **Variable** and **Set Variable** blocks have a fixed type (string, number, boolean, object, array). A value that does not fit fails the block. Each run saves the final values and every change (block, before, after) in the run history. A new run starts from the default value. | Workflow variables are mostly fixed values. Changing a value during a run needs a Code node or a Set node. |
+
+### Credentials
+
+| Area | Nexora | n8n |
+| --- | --- | --- |
+| One place | A **Credentials** page. Save a GitHub token, an Azure DevOps PAT, an API token, Basic auth, a custom header or SMTP once. Blocks in every workflow can pick it. The page shows where each credential is used and warns before you delete one that is in use. | A credentials area with a pick list. |
+| Token stays on its hosts | Each credential has **Allowed hosts**. The token goes only to those hosts, and a request with a credential does not follow redirects. | A credential is sent to the URL that the node uses. |
+| Secrets stay hidden | Encrypted in the database (AES-256-GCM). Values never go back to the browser, and they are not in items, run history or exports. | The same: encrypted storage and hidden values. |
+
+### Running and checking workflows
+
+| Area | Nexora | n8n |
+| --- | --- | --- |
 | Run from a middle block | Reuses stored outputs, checks if they are still valid by the settings of each block, and warns before it runs a block with side effects again. | Uses stored run data and the dirty nodes that the editor tracks. |
 | Starting on an empty branch | Run from here still runs a block that has no input (it gets one empty item). | Does not run a block whose parent has no data. |
-| Credentials in the node | Create an SMTP credential inside the Send Email block. The secret never goes back to the browser. | A separate credentials area and a pick list. |
+| Run history | The workflow as it was during each run is stored with the run, so later edits do not change the old view. Variable values are stored too. | Stores the run data and, with a setting, the workflow copy. |
+| Add a block fast | A **+** button on every free output, and a drop-on-canvas search. | The same idea. |
+| Size and set-up | Two folders, plain JavaScript, and one Postgres database. You can read the whole engine in an afternoon. | A large monorepo with many packages, TypeScript and a long build. |
 | Run cost | Small server and low memory. Good for one team or one internal tool. | Needs more resources, and a queue set-up for scale. |
 | Learning | Good for learning how a workflow tool works: a graph, a run order, branches, loops and sub-workflows. | Hard to read as a first project. |
 
-Where n8n is better: it has hundreds of integrations, real triggers and schedules, full run history, queues and scaling, roles and sharing, and a long security review. Use n8n for production automation. Use Auto when you want a small tool that you can fully understand and change.
+### Built for organisations that run it themselves
+
+Nexora is open source and made to run inside your own organisation. You host it on your own machines or network, so your data, tokens and workflows stay with you. Because the code is small and plain JavaScript, your team can use it as a base and change it to fit your own rules:
+
+- **Your data stays inside.** One server and one Postgres database that you control. Credentials are encrypted with your own `CREDENTIALS_KEY`. Nothing is sent to a third party.
+- **Your own blocks.** Build the blocks that match your internal systems (for example an internal API or a deployment tool) in the **Blocks** tab, without a package or a build step. Copy and change a built-in block when you need a different behaviour.
+- **Your own tokens in one place.** Store the GitHub token, Azure DevOps PAT or API tokens of the organisation once. Limit each token to the hosts it may call.
+- **Easy to change.** The whole engine is readable in an afternoon. Add a trigger, a credential type, a login method or an approval step in the same code base, without waiting for a vendor.
+- **Small to run.** Low memory and no queue set-up, so one internal server can serve a team.
+- **Clear next steps for growth.** Roles and sharing, OAuth2 credentials, more integrations and error workflows are planned areas where your team can extend the base to match company policy.
+
+Nexora is not a hosted product with hundreds of ready integrations. It is a base for teams that want to own and shape their automation tool.
 
 ## History of this project
 
@@ -312,6 +371,6 @@ Where n8n is better: it has hundreds of integrations, real triggers and schedule
 6. Moved block definitions into the database and added the Blocks tab.
 7. Added the Workflow block with expand and edit, then changed it to store a copy.
 8. Added the Loop block.
-9. Moved `server/` and `client/` into this `auto/` folder.
+9. Moved `server/` and `client/` into one project folder.
 10. Added function blocks, copying of built-in blocks and SMTP credentials inside the Send Email block.
 11. Added Run from here, saved runs and pinned data.

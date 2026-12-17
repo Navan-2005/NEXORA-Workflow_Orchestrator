@@ -108,6 +108,7 @@ function evaluateAll(expressions, json) {
 		json: json ?? null,
 		input: scope && joined.includes('$input') ? scope.input : [],
 		blocks,
+		vars: scope?.vars && joined.includes('$vars') ? scope.vars : {},
 		now: Date.now(),
 	});
 	if (raw.length > MAX_DATA_CHARS) throw new Error('The data for the expressions is too large');
@@ -164,7 +165,7 @@ function fill(value, json, values, depth = 0) {
 	return value;
 }
 
-// Replaces {{ expression }} placeholders. An expression is JavaScript with $json, $input, $('Block name'), $now, $today and $if.
+// Replaces {{ expression }} placeholders. An expression is JavaScript with $json, $input, $vars, $('Block name'), $now, $today and $if.
 // A string that is only one placeholder keeps its type.
 function resolve(value, json) {
 	const found = new Set();
