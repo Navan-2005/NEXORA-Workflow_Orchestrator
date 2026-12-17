@@ -206,7 +206,11 @@ export default function ExecutionPanel({ execution, selectedNodeId, pins = {}, o
 										<>
 											<span>{active.items.length} item(s)</span>
 											{active.pinned ? <span>Pinned output</span> : active.reused ? <span>Stored output</span> : <span>{active.durationMs} ms</span>}
+											{active.tries > 1 && <span>Ran {active.tries} times</span>}
 										</>
+									)}
+									{side === 'output' && active.warning && (
+										<span className="runs-error">Failed and continued: {active.warning}</span>
 									)}
 									{side === 'output' && active.status === 'success' && !activeIsChild && (pins[active.nodeId] ? (
 										<Button size="sm" icon={PinOff} onClick={() => onUnpin?.(active.nodeId)}>

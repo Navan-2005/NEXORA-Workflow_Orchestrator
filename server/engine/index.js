@@ -9,6 +9,8 @@ const { runFunctionBlock } = require('./functionBlock');
 const MAX_NODES = 100;
 const MAX_DEPTH = 3;
 const MAX_TOTAL_NODES = 300;
+const MAX_RETRIES = 3;
+const MAX_RETRY_WAIT_S = 5;
 const MAX_LOOP_ROUNDS = 100;
 const LOOP_START_ID = '__loop_start';
 
@@ -336,6 +338,10 @@ async function executeWorkflow({ nodes, edges }, ctx = {}) {
 			const startedAt = Date.now();
 			order.push(node.id);
 			let children;
+			const settings = node.data?.settings || {};
+			const retries = Math.min(Math.max(Math.floor(Number(settings.retries)) || 0, 0), MAX_RETRIES);
+			const retryWaitMs = Math.min(Math.max(Number(settings.retryWait) || 0, 0), MAX_RETRY_WAIT_S) * 1000;
+			let tries = 0;
 			try {
 				ctx.counter.count += 1;
 				if (ctx.counter.count > MAX_TOTAL_NODES) {
@@ -343,22 +349,34 @@ async function executeWorkflow({ nodes, edges }, ctx = {}) {
 				}
 				if (!definition) throw new Error(`Unknown node type "${type}"`);
 				const params = { ...definition.params, ...node.data?.params };
-				if (type === 'subworkflow' && definition.builtin) {
-					({ outputs, children } = await runSubWorkflow(node, params, incoming, ctx));
-				} else if (type === 'loop' && definition.builtin) {
-					({ outputs, children } = await runLoop(node, params, incoming));
-				} else if (START_TYPES.has(type) && ctx.seedItems) {
-					outputs = { main: ctx.seedItems.length ? ctx.seedItems : [{ json: {} }] };
-				} else {
-					const handler = definition.builtin
-						? handlers[type]
-						: definition.kind === 'function'
-							? (p, i) => runFunctionBlock(definition, p, i)
-							: (p, i) => runCustomBlock(definition, p, i);
-					if (!handler) throw new Error(`Unknown node type "${type}"`);
-					outputs = await handler(params, incoming, { userId: ctx.userId });
+				const attempt = async () => {
+					if (type === 'subworkflow' && definition.builtin) {
+						({ outputs, children } = await runSubWorkflow(node, params, incoming, ctx));
+					} else if (type === 'loop' && definition.builtin) {
+						({ outputs, children } = await runLoop(node, params, incoming));
+					} else if (START_TYPES.has(type) && ctx.seedItems) {
+						outputs = { main: ctx.seedItems.length ? ctx.seedItems : [{ json: {} }] };
+					} else {
+						const handler = definition.builtin
+							? handlers[type]
+							: definition.kind === 'function'
+								? (p, i) => runFunctionBlock(definition, p, i)
+								: (p, i) => runCustomBlock(definition, p, i);
+						if (!handler) throw new Error(`Unknown node type "${type}"`);
+						outputs = await handler(params, incoming, { userId: ctx.userId });
+					}
+					outputs = validateOutputs(outputs, definition.outputs, name);
+				};
+				for (;;) {
+					tries += 1;
+					try {
+						await attempt();
+						break;
+					} catch (error) {
+						if (tries > retries) throw error;
+						if (retryWaitMs > 0) await new Promise((resolve) => setTimeout(resolve, retryWaitMs));
+					}
 				}
-				outputs = validateOutputs(outputs, definition.outputs, name);
 				results[node.id] = {
 					...base,
 					status: 'success',
@@ -366,19 +384,38 @@ async function executeWorkflow({ nodes, edges }, ctx = {}) {
 					outputs,
 					sig: signature(node),
 					durationMs: Date.now() - startedAt,
+					...(tries > 1 && { tries }),
 					...(children && { children }),
 				};
 			} catch (error) {
-				status = 'error';
 				failure = errorText(error);
-				results[node.id] = {
-					...base,
-					status: 'error',
-					items: [],
-					error: failure,
-					durationMs: Date.now() - startedAt,
-					...(error.children && { children: error.children }),
-				};
+				if (settings.onError === 'continue' && definition) {
+					// The failed block passes its input on, and the run goes on.
+					const port = definition.outputs?.[0] || 'main';
+					outputs = { [port]: incoming };
+					results[node.id] = {
+						...base,
+						status: 'success',
+						items: incoming,
+						outputs,
+						sig: signature(node),
+						durationMs: Date.now() - startedAt,
+						warning: failure,
+						...(tries > 1 && { tries }),
+					};
+					failure = undefined;
+				} else {
+					status = 'error';
+					results[node.id] = {
+						...base,
+						status: 'error',
+						items: [],
+						error: failure,
+						durationMs: Date.now() - startedAt,
+						...(tries > 1 && { tries }),
+						...(error.children && { children: error.children }),
+					};
+				}
 			}
 		}
 

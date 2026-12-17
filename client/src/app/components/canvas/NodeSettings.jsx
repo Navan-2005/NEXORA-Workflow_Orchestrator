@@ -245,6 +245,7 @@ function ParamField({ definition, field, value, error, onChange, onTouch }) {
 function NodeFields({ node, definition, onChange }) {
 	const [touched, setTouched] = useState({});
 	const [optionsOpen, setOptionsOpen] = useState(false);
+	const [errorsOpen, setErrorsOpen] = useState(false);
 	const params = { ...definition.params, ...node.data.params };
 	const setParam = (name, value) => onChange(node.id, { params: { ...params, [name]: value } });
 	const touch = (name) => setTouched((current) => (current[name] ? current : { ...current, [name]: true }));
@@ -269,6 +270,10 @@ function NodeFields({ node, definition, onChange }) {
 			/>
 		);
 	};
+
+	const settings = node.data.settings || {};
+	const setSetting = (name, value) => onChange(node.id, { settings: { ...settings, [name]: value } });
+	const clampNumber = (value, max) => Math.min(Math.max(Number(value) || 0, 0), max);
 
 	return (
 		<>
@@ -303,6 +308,50 @@ function NodeFields({ node, definition, onChange }) {
 						Options
 					</button>
 					{optionsOpen && optionFields.map(render)}
+				</section>
+			)}
+			{!definition.trigger && (
+				<section className="section">
+					<button
+						type="button"
+						className="section-toggle"
+						aria-expanded={errorsOpen}
+						onClick={() => setErrorsOpen(!errorsOpen)}
+					>
+						{errorsOpen ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}
+						Error handling
+					</button>
+					{errorsOpen && (
+						<>
+							<Field label="On error">
+								<select value={settings.onError || 'stop'} onChange={(e) => setSetting('onError', e.target.value)}>
+									<option value="stop">Stop the workflow</option>
+									<option value="continue">Continue with the input data</option>
+								</select>
+							</Field>
+							<Field label="Retries on fail (0 to 3)">
+								<input
+									type="number"
+									min="0"
+									max="3"
+									value={settings.retries ?? 0}
+									onChange={(e) => setSetting('retries', clampNumber(e.target.value, 3))}
+								/>
+							</Field>
+							<Field label="Wait between retries (seconds, 0 to 5)">
+								<input
+									type="number"
+									min="0"
+									max="5"
+									value={settings.retryWait ?? 0}
+									onChange={(e) => setSetting('retryWait', clampNumber(e.target.value, 5))}
+								/>
+							</Field>
+							<p className="hint">
+								Only this block runs again. Retries can send an email or request more than once, so use them with care.
+							</p>
+						</>
+					)}
 				</section>
 			)}
 		</>

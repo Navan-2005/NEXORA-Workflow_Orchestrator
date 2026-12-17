@@ -40,6 +40,7 @@ const plainNode = (node, offset = { x: 0, y: 0 }) => ({
 		label: node.data?.label,
 		nodeType: node.data?.nodeType,
 		params: node.data?.params || {},
+		...(node.data?.settings && { settings: node.data.settings }),
 		...(node.data?.embedded && { embedded: node.data.embedded }),
 	},
 });

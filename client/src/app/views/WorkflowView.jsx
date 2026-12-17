@@ -15,6 +15,7 @@ import {
 } from '../api/workflows.js';
 import WorkflowCanvas from '../components/canvas/WorkflowCanvas.jsx';
 import Button from '../components/ui/Button.jsx';
+import Modal from '../components/ui/Modal.jsx';
 import { useFeedback } from '../components/ui/Feedback.jsx';
 import Toggle from '../components/ui/Toggle.jsx';
 import { NodeTypesProvider } from '../stores/NodeTypesContext.jsx';
@@ -38,6 +39,7 @@ export default function WorkflowView() {
 	const [triggers, setTriggers] = useState([]);
 	const [runs, setRuns] = useState(null);
 	const [switching, setSwitching] = useState(false);
+	const [runError, setRunError] = useState(null);
 	const graphRef = useRef({ nodes: [], edges: [] });
 	const feedback = useFeedback();
 
@@ -104,7 +106,7 @@ export default function WorkflowView() {
 		const graph = {
 			nodes: nodes.map(({ id: nodeId, data }) => ({
 				id: nodeId,
-				data: { label: data.label, nodeType: data.nodeType, params: data.params, embedded: data.embedded },
+				data: { label: data.label, nodeType: data.nodeType, params: data.params, settings: data.settings, embedded: data.embedded },
 			})),
 			edges: edges.map(({ source, target, sourceHandle }) => ({ source, target, sourceHandle })),
 		};
@@ -134,8 +136,14 @@ export default function WorkflowView() {
 				feedback.error(
 					'This block has no input data, so it did not run. Its parent sent data to another output, or has no data. Run the whole workflow, or pin data on the parent block.',
 				);
-			} else if (result.status === 'success') feedback.success('Workflow ran.');
-			else feedback.error(result.error || 'The run failed. See the output panel.');
+			} else if (result.status === 'success') {
+				const warned = Object.values(result.results || {}).filter((item) => item.warning);
+				if (warned.length > 0) feedback.success(`Workflow ran. ${warned.length} block(s) failed and continued. See the output panel.`);
+				else feedback.success('Workflow ran.');
+			} else {
+				const failedBlock = Object.values(result.results || {}).find((item) => item.status === 'error');
+				setRunError({ block: failedBlock?.name, message: failedBlock?.error || result.error || 'The run failed.' });
+			}
 		} catch (err) {
 			feedback.error(err.message);
 		} finally {
@@ -238,6 +246,24 @@ export default function WorkflowView() {
 					onUnpin={handleUnpin}
 				/>
 			</NodeTypesProvider>
+			{runError && (
+				<Modal
+					title="Workflow failed"
+					width={460}
+					onClose={() => setRunError(null)}
+					footer={
+						<Button variant="primary" onClick={() => setRunError(null)} data-autofocus>
+							Close
+						</Button>
+					}
+				>
+					<p className="modal-text">
+						{runError.block ? <strong>{runError.block}: </strong> : null}
+						{runError.message}
+					</p>
+					<p className="hint">The Output panel shows the input and output of each block. You can retry from one block with Run from here.</p>
+				</Modal>
+			)}
 		</section>
 	);
 }

@@ -219,6 +219,15 @@ The blocks on `loop` run once for each round. The output of the last block of a 
 - The Webhook URL is the only protection: anyone with the URL can start the workflow. Do not share it.
 - Automatic runs do not replace the stored output that Run from here and pins use. Use **Automatic runs** in the toolbar to see them.
 
+## Error handling and run data
+
+Open a block and expand **Error handling** (not available on trigger blocks):
+
+- **On error**: *Stop the workflow* (default) or *Continue with the input data*. With Continue, a failed block passes its input to the next block, and the output shows a "Failed and continued" note.
+- **Retries on fail** (0 to 3) and **Wait between retries** (0 to 5 seconds). Only the failed block runs again. Retries are off by default. The run timeout still applies.
+
+When a manual run fails, a dialog shows the block name and the error. The Output panel has an **Input / Output** switch for each block. Click a row in **Automatic runs** to open that run in the panel.
+
 ## Limits and known gaps
 
 - The server runs one process. Two copies of the server would run each schedule twice.
