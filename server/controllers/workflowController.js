@@ -1,4 +1,5 @@
 const db = require('../db');
+const triggers = require('../services/triggerService');
 
 // Ids of the workflows that a graph runs through Workflow blocks.
 const referencedIds = (data) =>
@@ -53,7 +54,7 @@ exports.setPin = async (req, res, next) => {
 		let outputs = req.body?.outputs;
 		if (outputs === undefined) {
 			const { rows } = await db.query(
-				`SELECT results FROM executions WHERE workflow_id = $1 AND owner_id = $2 ORDER BY id DESC LIMIT 1`,
+				`SELECT results FROM executions WHERE workflow_id = $1 AND owner_id = $2 AND mode = 'manual' ORDER BY id DESC LIMIT 1`,
 				[req.params.id, req.user.id],
 			);
 			const stored = rows[0]?.results?.[nodeId];
@@ -145,7 +146,70 @@ exports.update = async (req, res, next) => {
 			[name ?? null, data ?? null, req.params.id, req.user.id],
 		);
 		if (!rows[0]) return res.status(404).json({ error: 'Workflow not found' });
+		triggers.register(rows[0]);
 		res.json(rows[0]);
+	} catch (error) {
+		next(error);
+	}
+};
+
+exports.setActive = (active) => async (req, res, next) => {
+	try {
+		const found = await db.query('SELECT * FROM workflows WHERE id = $1 AND user_id = $2', [req.params.id, req.user.id]);
+		if (!found.rows[0]) return res.status(404).json({ error: 'Workflow not found' });
+		if (active) triggers.validateForActivation(found.rows[0]);
+		const { rows } = await db.query('UPDATE workflows SET active = $1 WHERE id = $2 RETURNING *', [active, req.params.id]);
+		triggers.register(rows[0]);
+		res.json(rows[0]);
+	} catch (error) {
+		if (error.status) return res.status(error.status).json({ error: error.message });
+		next(error);
+	}
+};
+
+// The blocks that can start the workflow, with the webhook paths.
+exports.triggers = async (req, res, next) => {
+	try {
+		const { rows } = await db.query('SELECT id, data FROM workflows WHERE id = $1 AND user_id = $2', [req.params.id, req.user.id]);
+		if (!rows[0]) return res.status(404).json({ error: 'Workflow not found' });
+		res.json(triggers.listTriggers(rows[0]).map(({ params, ...trigger }) => trigger));
+	} catch (error) {
+		next(error);
+	}
+};
+
+exports.runs = async (req, res, next) => {
+	try {
+		const { rows } = await db.query(
+			`SELECT id, mode, status, error, started_at, finished_at FROM executions
+			 WHERE workflow_id = $1 AND owner_id = $2 AND mode <> 'manual' ORDER BY id DESC LIMIT 20`,
+			[req.params.id, req.user.id],
+		);
+		res.json(rows);
+	} catch (error) {
+		next(error);
+	}
+};
+
+// One stored run with the input and output of each block.
+exports.runById = async (req, res, next) => {
+	try {
+		const { rows } = await db.query(
+			`SELECT id, mode, status, error, results, order_ids, finished_at FROM executions
+			 WHERE id = $1 AND workflow_id = $2 AND owner_id = $3`,
+			[req.params.runId, req.params.id, req.user.id],
+		);
+		if (!rows[0]) return res.status(404).json({ error: 'Run not found' });
+		const run = rows[0];
+		res.json({
+			executionId: run.id,
+			mode: run.mode,
+			status: run.status,
+			error: run.error,
+			finishedAt: run.finished_at,
+			results: run.results,
+			order: run.order_ids,
+		});
 	} catch (error) {
 		next(error);
 	}
@@ -164,6 +228,7 @@ exports.remove = async (req, res, next) => {
 			req.user.id,
 		]);
 		if (!rowCount) return res.status(404).json({ error: 'Workflow not found' });
+		triggers.unregister(id);
 		res.status(204).end();
 	} catch (error) {
 		next(error);

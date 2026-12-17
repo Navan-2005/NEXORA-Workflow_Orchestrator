@@ -9,6 +9,11 @@ export const deleteWorkflow = (id) => request(`/workflows/${id}`, { method: 'DEL
 export const executeWorkflow = (id, graph) =>
 	request(`/workflows/${id}/execute`, { method: 'POST', body: graph });
 export const getLatestExecution = (id) => request(`/workflows/${id}/executions/latest`);
+export const getTriggers = (id) => request(`/workflows/${id}/triggers`);
+export const getAutomaticRuns = (id) => request(`/workflows/${id}/executions`);
+export const getRun = (id, runId) => request(`/workflows/${id}/executions/${runId}`);
+export const setWorkflowActive = (id, active) =>
+	request(`/workflows/${id}/${active ? 'activate' : 'deactivate'}`, { method: 'POST' });
 // Without outputs, the server pins the output of the last run of the block.
 export const pinNode = (id, nodeId, outputs) =>
 	request(`/workflows/${id}/pins/${encodeURIComponent(nodeId)}`, { method: 'PUT', body: outputs ? { outputs } : {} });

@@ -62,3 +62,7 @@ CREATE TABLE IF NOT EXISTS executions (
 CREATE INDEX IF NOT EXISTS executions_workflow_idx ON executions (workflow_id, id DESC);
 
 ALTER TABLE workflows ADD COLUMN IF NOT EXISTS pin_data JSONB NOT NULL DEFAULT '{}';
+
+ALTER TABLE workflows ADD COLUMN IF NOT EXISTS active BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE executions ADD COLUMN IF NOT EXISTS mode TEXT NOT NULL DEFAULT 'manual';
+CREATE INDEX IF NOT EXISTS executions_mode_idx ON executions (workflow_id, mode, id DESC);

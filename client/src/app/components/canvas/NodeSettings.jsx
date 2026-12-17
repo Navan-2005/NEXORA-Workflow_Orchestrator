@@ -309,7 +309,42 @@ function NodeFields({ node, definition, onChange }) {
 	);
 }
 
-export default function NodeSettings({ node, onChange, onDelete, onClose, onRunFrom, pin, onPin, onUnpin }) {
+// The public URL of a Webhook block. It exists after the workflow is saved, and works when the workflow is active.
+function WebhookUrl({ trigger }) {
+	const [copied, setCopied] = useState(false);
+	if (!trigger?.path) {
+		return (
+			<section className="section">
+				<h4 className="section-title">Webhook URL</h4>
+				<p className="hint">Save the workflow to get the URL.</p>
+			</section>
+		);
+	}
+	const url = `${window.location.origin}${trigger.path}`;
+	const copy = async () => {
+		try {
+			await navigator.clipboard.writeText(url);
+			setCopied(true);
+			setTimeout(() => setCopied(false), 1500);
+		} catch {
+			// The user can still select the text.
+		}
+	};
+	return (
+		<section className="section">
+			<h4 className="section-title">Webhook URL</h4>
+			<div className="url-row">
+				<input readOnly spellCheck={false} value={url} onFocus={(e) => e.target.select()} aria-label="Webhook URL" />
+				<Button onClick={copy}>{copied ? 'Copied' : 'Copy'}</Button>
+			</div>
+			<p className="hint">
+				Send a {trigger.method} request to this URL. The workflow must be active. The URL is secret: anyone who has it can start the workflow.
+			</p>
+		</section>
+	);
+}
+
+export default function NodeSettings({ node, onChange, onDelete, onClose, onRunFrom, pin, onPin, onUnpin, trigger }) {
 	const { getNodeType } = useNodeTypes();
 	const [pinOpen, setPinOpen] = useState(false);
 	const [width, setWidth] = useState(340);
@@ -382,6 +417,7 @@ export default function NodeSettings({ node, onChange, onDelete, onClose, onRunF
 				{!node && <p className="hint">Select a node to edit its settings.</p>}
 				{node && !definition && <p className="error">Unknown node type "{node.data.nodeType}".</p>}
 				{node && definition && <NodeFields key={node.id} node={node} definition={definition} onChange={onChange} />}
+				{node && definition?.type === 'webhook' && <WebhookUrl trigger={trigger} />}
 				{node && definition && pin !== undefined && (
 					<div className="pin-box">
 						<div className="pin-box-title">

@@ -16,8 +16,49 @@
 		"trigger": true,
 		"inputs": 0,
 		"outputs": ["main"],
-		"params": { "sampleData": "{\"message\": \"hello\"}" },
-		"fields": [{ "name": "sampleData", "label": "Test data (JSON object or array)", "type": "textarea" }]
+		"params": { "method": "POST", "sampleData": "{\"email\": \"test@example.com\"}" },
+		"fields": [
+			{
+				"name": "method",
+				"label": "HTTP method",
+				"description": "The webhook URL accepts only this method. Activate the workflow to use the URL.",
+				"type": "select",
+				"options": ["GET", "POST", "PUT", "PATCH", "DELETE"]
+			},
+			{
+				"name": "sampleData",
+				"label": "Test data (JSON object or array)",
+				"description": "Used when you click Run in the editor. A real request gives { method, headers, query, body }.",
+				"type": "textarea"
+			}
+		]
+	},
+	{
+		"type": "schedule",
+		"label": "Schedule",
+		"color": "#d35400",
+		"trigger": true,
+		"inputs": 0,
+		"outputs": ["main"],
+		"params": { "mode": "daily", "every": "5", "time": "09:00", "cron": "0 9 * * *", "timezone": "" },
+		"fields": [
+			{
+				"name": "mode",
+				"label": "Run",
+				"description": "minutes: every N minutes. hours: every N hours. daily: every day at a time. cron: a cron text.",
+				"type": "select",
+				"options": ["minutes", "hours", "daily", "cron"]
+			},
+			{ "name": "every", "label": "Every N (minutes or hours)", "type": "text" },
+			{ "name": "time", "label": "Time of day (HH:MM, for daily)", "type": "text" },
+			{ "name": "cron", "label": "Cron text (for cron)", "description": "Five fields, for example 0 9 * * 1-5.", "type": "text" },
+			{
+				"name": "timezone",
+				"label": "Time zone",
+				"description": "For example Asia/Kolkata. Empty uses the server time zone.",
+				"type": "text"
+			}
+		]
 	},
 	{
 		"type": "http",

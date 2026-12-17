@@ -1,10 +1,22 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, Play, Save } from 'lucide-react';
-import { executeWorkflow, getLatestExecution, getWorkflow, pinNode, unpinNode, updateWorkflow } from '../api/workflows.js';
+import { ArrowLeft, History, Play, Save } from 'lucide-react';
+import {
+	executeWorkflow,
+	getAutomaticRuns,
+	getLatestExecution,
+	getRun,
+	getTriggers,
+	getWorkflow,
+	pinNode,
+	setWorkflowActive,
+	unpinNode,
+	updateWorkflow,
+} from '../api/workflows.js';
 import WorkflowCanvas from '../components/canvas/WorkflowCanvas.jsx';
 import Button from '../components/ui/Button.jsx';
 import { useFeedback } from '../components/ui/Feedback.jsx';
+import Toggle from '../components/ui/Toggle.jsx';
 import { NodeTypesProvider } from '../stores/NodeTypesContext.jsx';
 
 const SIDE_EFFECT_TYPES = new Set(['email', 'emailjs', 'subworkflow']);
@@ -22,8 +34,51 @@ export default function WorkflowView() {
 	const [running, setRunning] = useState(false);
 	const [saving, setSaving] = useState(false);
 	const [pins, setPins] = useState({});
+	const [active, setActive] = useState(false);
+	const [triggers, setTriggers] = useState([]);
+	const [runs, setRuns] = useState(null);
+	const [switching, setSwitching] = useState(false);
 	const graphRef = useRef({ nodes: [], edges: [] });
 	const feedback = useFeedback();
+
+	const loadTriggers = () => getTriggers(id).then(setTriggers).catch(() => {});
+
+	// The server runs the saved version, so the current graph is saved before the workflow turns on.
+	const handleActive = async (next) => {
+		setSwitching(true);
+		try {
+			if (next) {
+				const { nodes, edges } = graphRef.current;
+				await updateWorkflow(id, { name, data: { nodes, edges } });
+			}
+			const result = await setWorkflowActive(id, next);
+			setActive(result.active);
+			await loadTriggers();
+			feedback.success(next ? 'Workflow is active. It starts from its Webhook or Schedule block.' : 'Workflow is inactive.');
+		} catch (err) {
+			feedback.error(err.message);
+		} finally {
+			setSwitching(false);
+		}
+	};
+
+	const toggleRuns = async () => {
+		if (runs) return setRuns(null);
+		try {
+			setRuns(await getAutomaticRuns(id));
+		} catch (err) {
+			feedback.error(err.message);
+		}
+	};
+
+	const openRun = async (runId) => {
+		try {
+			setExecution(await getRun(id, runId));
+			setRuns(null);
+		} catch (err) {
+			feedback.error(err.message);
+		}
+	};
 
 	// outputs is optional. Without it, the output of the last run is pinned.
 	const handlePin = async (nodeId, outputs) => {
@@ -93,9 +148,11 @@ export default function WorkflowView() {
 			.then((result) => {
 				setWorkflow(result);
 				setPins(result.pin_data || {});
+				setActive(!!result.active);
 				setName(result.name);
 			})
 			.catch((err) => setError(err.message));
+		loadTriggers();
 		// The last run stays available, so a run can start from a middle block after a reload.
 		getLatestExecution(id)
 			.then((run) => run && setExecution({ ...run, restored: true }))
@@ -107,7 +164,8 @@ export default function WorkflowView() {
 		const { nodes, edges } = graphRef.current;
 		try {
 			await updateWorkflow(id, { name, data: { nodes, edges } });
-			feedback.success('Workflow saved.');
+			feedback.success(active ? 'Workflow saved. The active workflow now uses this version.' : 'Workflow saved.');
+			loadTriggers();
 		} catch (err) {
 			feedback.error(err.message);
 		} finally {
@@ -132,6 +190,33 @@ export default function WorkflowView() {
 					onChange={(e) => setName(e.target.value)}
 				/>
 				<span className="spacer" />
+				<div className="runs-menu">
+					<Button icon={History} onClick={toggleRuns}>
+						Automatic runs
+					</Button>
+					{runs && (
+						<div className="runs-list" role="dialog" aria-label="Automatic runs">
+							{runs.length === 0 ? (
+								<p className="hint">No automatic runs yet.</p>
+							) : (
+								runs.map((run) => (
+									<button
+										type="button"
+										key={run.id}
+										className="runs-row"
+										title={run.error || 'Open this run'}
+										onClick={() => openRun(run.id)}
+									>
+										<span className={`runs-status runs-${run.status}`}>{run.status}</span>
+										<span>{run.mode}</span>
+										<span className="runs-time">{new Date(run.started_at).toLocaleString()}</span>
+									</button>
+								))
+							)}
+						</div>
+					)}
+				</div>
+				<Toggle checked={active} onChange={handleActive} disabled={switching || running} label={active ? 'Active' : 'Inactive'} />
 				<Button icon={Save} onClick={handleSave} loading={saving} disabled={running}>
 					Save
 				</Button>
@@ -148,6 +233,7 @@ export default function WorkflowView() {
 					running={running}
 					onRunFrom={handleRun}
 					pins={pins}
+					triggers={triggers}
 					onPin={handlePin}
 					onUnpin={handleUnpin}
 				/>

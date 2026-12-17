@@ -67,6 +67,8 @@ Note: use `--ignore-workspace` because this folder can be inside the n8n monorep
 | `EMAILJS_PUBLIC_KEY`, `EMAILJS_PRIVATE_KEY` | Optional keys for the EmailJS block. |
 | `CREDENTIALS_KEY` | **Required for saved credentials.** 64 hex characters. It encrypts the credentials in the database. If you change it, saved credentials cannot be read. Create one with `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`. |
 | `ALLOW_PRIVATE_SMTP` | Set to `true` in development only, to let a credential use a private host such as `localhost`. |
+| `WEBHOOK_SECRET` | Optional. It makes the secret part of each webhook URL. If it is not set, `JWT_SECRET` is used. If you change it, all webhook URLs change. |
+| `AUTOMATIC_RUN_TIMEOUT_MS` | Optional. The time limit of a run that starts by itself. Default: 300000 (5 minutes). |
 
 Never commit `.env`. Pass secrets as environment variables.
 
@@ -106,7 +108,11 @@ All routes start with `/api`. All routes except `register` and `login` need the 
 | `POST /auth/register`, `POST /auth/login`, `GET /auth/me` | Accounts. |
 | `GET /workflows`, `POST /workflows`, `GET /workflows/:id`, `PATCH /workflows/:id`, `DELETE /workflows/:id` | Workflow list, create, open, save and delete. |
 | `POST /workflows/:id/execute` | Runs the graph that the editor sends. Optional `startNodeId` runs from one block. Optional `dryRun` returns the plan only. |
-| `GET /workflows/:id/executions/latest` | The last saved run of a workflow. |
+| `GET /workflows/:id/executions/latest` | The last saved editor run of a workflow. |
+| `GET /workflows/:id/executions` | The last 20 runs that started by themselves (webhook or schedule). |
+| `GET /workflows/:id/triggers` | The Webhook and Schedule blocks of a workflow, with the webhook paths. |
+| `POST /workflows/:id/activate`, `POST /workflows/:id/deactivate` | Turn automatic start on or off. |
+| `ALL /hook/:token` | **Public, no login.** The webhook URL. The token is secret. It answers `202` and runs the workflow in the background. |
 | `PUT /workflows/:id/pins/:nodeId`, `DELETE /workflows/:id/pins/:nodeId` | Pin the output of a block (from the last run, or from the data in the body), or remove the pin. |
 | `GET/POST /credentials`, `PUT/DELETE /credentials/:id` | Saved credentials. The secret values never go back to the browser. |
 | `GET /node-types` | The block definitions for the palette and settings panel. |
@@ -115,10 +121,10 @@ All routes start with `/api`. All routes except `register` and `login` need the 
 ## Data model (Postgres)
 
 - `users`: email and password hash (bcrypt).
-- `workflows`: `name`, `data` (JSON with `nodes` and `edges`) and `pin_data` (pinned outputs), linked to a user.
+- `workflows`: `name`, `data` (JSON with `nodes` and `edges`), `pin_data` (pinned outputs) and `active`, linked to a user.
 - `block_definitions`: one row for each block type: label, colour, inputs, outputs, default settings, setting fields, `builtin` flag and custom `code`.
 - `credentials`: saved credentials of a user. The data is encrypted with AES-256-GCM.
-- `executions`: the last 5 runs of each workflow, with the result of each block.
+- `executions`: the last 5 editor runs and the last 100 automatic runs of each workflow (the `mode` column is `manual`, `webhook` or `schedule`), with the result of each block.
 
 ## Blocks
 
@@ -127,7 +133,8 @@ Built-in blocks (added from `nodeDefinitions.json` when the server starts):
 | Block | What it does |
 | --- | --- |
 | Manual Trigger | Starts a workflow with one empty item. |
-| Webhook | Starts a workflow with test data (JSON). It does not listen for real web requests yet. |
+| Webhook | Starts a workflow from a web request. In the editor it outputs test data. When the workflow is active, it outputs `{ method, headers, query, body }` of the real request. |
+| Schedule | Starts an active workflow every N minutes or hours, every day at a time, or by a cron text. It outputs `{ timestamp }`. |
 | HTTP Request | Calls a URL. Method, headers, body and timeout are settings. |
 | Code | Runs JavaScript on the items. |
 | IF | Sends each item to the `true` or `false` output. |
@@ -141,7 +148,7 @@ Values in settings can use `{{ $json.field }}` to read data from the item.
 
 ## How a run works
 
-- A run needs a trigger block (Manual Trigger or Webhook).
+- A run needs a trigger block (Manual Trigger, Webhook or Schedule).
 - Data moves as a list of items. Each block gets the items from the blocks before it and returns new items.
 - Blocks run in order. A block with no input data is skipped.
 - A block with many outputs (for example IF) sends items to one output handle.
@@ -203,11 +210,23 @@ The blocks on `loop` run once for each round. The output of the last block of a 
   - A pin can be at most 1 MB. Pins on blocks inside a Loop or a sub-workflow are ignored.
 - Stored runs and pins are plain JSON in the database and can hold private data.
 
+## Active workflows (webhook and schedule)
+
+- Turn on the **Active** switch in the editor. The server saves the workflow first, then it listens for the Webhook and Schedule blocks. It restores them when the server restarts.
+- The Webhook block shows its URL after you save. Send a request with the HTTP method of the block. The server answers `202` at once and runs the workflow in the background. A wrong method, a wrong URL or an inactive workflow gives `404`.
+- An active workflow runs the **saved** version. Save again after a change. Pins do not apply to these runs.
+- Limits: 1 MB request body, 60 requests each minute for one URL, 5 runs at the same time (up to 50 wait), and a 5-minute time limit for each run. The `authorization` and `cookie` headers are not stored.
+- The Webhook URL is the only protection: anyone with the URL can start the workflow. Do not share it.
+- Automatic runs do not replace the stored output that Run from here and pins use. Use **Automatic runs** in the toolbar to see them.
+
 ## Limits and known gaps
 
-- The Webhook block uses test data. Real web request triggers and schedules do not exist.
+- The server runs one process. Two copies of the server would run each schedule twice.
+- A webhook cannot return data from the workflow yet. It only confirms that the request arrived.
+- A run that hits the time limit is marked as failed, but its code keeps running until it ends.
+- There is no "listen for test event" mode yet.
 - Credentials exist for SMTP only. Other keys that you type into block settings are saved in the workflow.
-- Run history keeps only the last 5 runs, and there is no screen to browse them.
+- Editor runs keep only the last 5 runs. Automatic runs keep the last 100, and the toolbar shows the last 20 as a short list with no data view.
 - All users can edit all custom blocks.
 - Custom block code is not sandboxed for security.
 - Almost no automated tests.

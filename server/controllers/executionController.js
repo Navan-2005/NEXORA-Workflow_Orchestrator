@@ -1,27 +1,6 @@
 const db = require('../db');
 const { executeWorkflow } = require('../engine');
-
-const KEEP_RUNS = 5;
-const MAX_STORED_BYTES = 1_000_000;
-
-// A block with a very large output keeps its status but not its data. A later run from a later block runs it again.
-const shrink = (results) =>
-	Object.fromEntries(
-		Object.entries(results).map(([id, result]) =>
-			JSON.stringify(result).length > MAX_STORED_BYTES
-				? [id, { ...result, items: [], outputs: undefined, children: undefined, truncated: true }]
-				: [id, result],
-		),
-	);
-
-async function latestRun(workflowId, userId) {
-	const { rows } = await db.query(
-		`SELECT id, status, results, order_ids, error, finished_at FROM executions
-		 WHERE workflow_id = $1 AND owner_id = $2 ORDER BY id DESC LIMIT 1`,
-		[workflowId, userId],
-	);
-	return rows[0] || null;
-}
+const { latestManualRun: latestRun, saveRun } = require('../services/runService');
 
 exports.execute = async (req, res, next) => {
 	try {
@@ -69,25 +48,17 @@ exports.execute = async (req, res, next) => {
 			merged[id] = value;
 		}
 
-		const saved = await db.query(
-			`INSERT INTO executions (workflow_id, owner_id, status, results, order_ids, error, started_at)
-			 VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
-			[
-				req.params.id,
-				req.user.id,
-				result.status,
-				JSON.stringify(shrink(merged)),
-				JSON.stringify(result.order || []),
-				result.error || null,
-				startedAt,
-			],
-		);
-		await db.query(
-			`DELETE FROM executions WHERE workflow_id = $1 AND owner_id = $2
-			 AND id NOT IN (SELECT id FROM executions WHERE workflow_id = $1 AND owner_id = $2 ORDER BY id DESC LIMIT $3)`,
-			[req.params.id, req.user.id, KEEP_RUNS],
-		);
-		res.json({ ...result, executionId: saved.rows[0].id });
+		const executionId = await saveRun({
+			workflowId: req.params.id,
+			userId: req.user.id,
+			mode: 'manual',
+			status: result.status,
+			results: merged,
+			order: result.order,
+			error: result.error,
+			startedAt,
+		});
+		res.json({ ...result, executionId });
 	} catch (error) {
 		if (error.status) return res.status(error.status).json({ error: error.message });
 		next(error);

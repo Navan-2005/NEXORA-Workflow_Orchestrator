@@ -1,4 +1,4 @@
-import { Box, Code, Globe, GitBranch, Mail, PencilLine, Play, Repeat, Send, Webhook, Workflow, Zap } from 'lucide-react';
+import { Box, Clock, Code, Globe, GitBranch, Mail, PencilLine, Play, Repeat, Send, Webhook, Workflow, Zap } from 'lucide-react';
 
 export const CATEGORIES = ['Triggers', 'Logic', 'Data', 'Communication', 'My blocks'];
 
@@ -6,6 +6,7 @@ export const CATEGORIES = ['Triggers', 'Logic', 'Data', 'Communication', 'My blo
 const META = {
 	trigger: { category: 'Triggers', icon: Play },
 	webhook: { category: 'Triggers', icon: Webhook },
+	schedule: { category: 'Triggers', icon: Clock },
 	if: { category: 'Logic', icon: GitBranch },
 	loop: { category: 'Logic', icon: Repeat },
 	subworkflow: { category: 'Logic', icon: Workflow },

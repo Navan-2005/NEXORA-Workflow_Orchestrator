@@ -79,7 +79,7 @@ async function copyOfWorkflow(workflowId) {
 	return { name: workflow.name, sourceId: workflowId, ...plainGraph(workflow.data) };
 }
 
-function Canvas({ initialNodes, initialEdges, graphRef, execution, running = false, onRunFrom, pins = {}, onPin, onUnpin }) {
+function Canvas({ initialNodes, initialEdges, graphRef, execution, running = false, onRunFrom, pins = {}, triggers = [], onPin, onUnpin }) {
 	const { getNodeType } = useNodeTypes();
 	const feedback = useFeedback();
 	const [nodes, setNodes, onNodesChange] = useNodesState(initialNodes);
@@ -403,6 +403,7 @@ function Canvas({ initialNodes, initialEdges, graphRef, execution, running = fal
 					pin={selectedNode && !selectedNode.data?.subOf ? pins[selectedNode.id] || null : undefined}
 					onPin={onPin}
 					onUnpin={onUnpin}
+					trigger={selectedNode ? triggers.find((item) => item.nodeId === selectedNode.id) : undefined}
 				/>
 			</div>
 			<ExecutionPanel execution={execution} selectedNodeId={selectedNode?.id} pins={pins} onPin={onPin} onUnpin={onUnpin} />

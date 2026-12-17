@@ -107,10 +107,15 @@ function JsonTree({ items }) {
 	);
 }
 
+function DataView({ items, view }) {
+	return view === 'table' ? <ItemsTable items={items} /> : <JsonTree items={items} />;
+}
+
 export default function ExecutionPanel({ execution, selectedNodeId, pins = {}, onPin, onUnpin }) {
 	const [manualKey, setManualKey] = useState(null);
 	const [collapsed, setCollapsed] = useState(true);
 	const [view, setView] = useState('table');
+	const [side, setSide] = useState('output');
 
 	// A new run opens the panel.
 	useEffect(() => {
@@ -185,7 +190,17 @@ export default function ExecutionPanel({ execution, selectedNodeId, pins = {}, o
 						{active && !active.error && (
 							<>
 								<div className="exec-meta">
-									{active.status === 'skipped' ? (
+									<div className="segmented" role="group" aria-label="Input or output">
+										<button type="button" aria-pressed={side === 'input'} onClick={() => setSide('input')}>
+											Input
+										</button>
+										<button type="button" aria-pressed={side === 'output'} onClick={() => setSide('output')}>
+											Output
+										</button>
+									</div>
+									{side === 'input' ? (
+										<span>{(active.input || []).length} item(s) received</span>
+									) : active.status === 'skipped' ? (
 										<span>Skipped: no input data. The previous block sent no items to this block.</span>
 									) : (
 										<>
@@ -193,7 +208,7 @@ export default function ExecutionPanel({ execution, selectedNodeId, pins = {}, o
 											{active.pinned ? <span>Pinned output</span> : active.reused ? <span>Stored output</span> : <span>{active.durationMs} ms</span>}
 										</>
 									)}
-									{active.status === 'success' && !activeIsChild && (pins[active.nodeId] ? (
+									{side === 'output' && active.status === 'success' && !activeIsChild && (pins[active.nodeId] ? (
 										<Button size="sm" icon={PinOff} onClick={() => onUnpin?.(active.nodeId)}>
 											Unpin
 										</Button>
@@ -202,8 +217,8 @@ export default function ExecutionPanel({ execution, selectedNodeId, pins = {}, o
 											Pin
 										</Button>
 									))}
-									{active.status !== 'skipped' && active.items.length > 0 && (
-										<div className="segmented" role="group" aria-label="Output view">
+									{(side === 'input' ? (active.input || []).length > 0 : active.status !== 'skipped' && active.items.length > 0) && (
+										<div className="segmented" role="group" aria-label="Data view">
 											<button type="button" aria-pressed={view === 'table'} onClick={() => setView('table')}>
 												Table
 											</button>
@@ -213,9 +228,26 @@ export default function ExecutionPanel({ execution, selectedNodeId, pins = {}, o
 										</div>
 									)}
 								</div>
-								{active.status !== 'skipped' && active.items.length === 0 && <p className="hint">No output items.</p>}
-								{active.status !== 'skipped' && active.items.length > 0 &&
-									(view === 'table' ? <ItemsTable items={active.items} /> : <JsonTree items={active.items} />)}
+								{side === 'input' ? (
+									(active.input || []).length === 0 ? (
+										<p className="hint">This block received no items.</p>
+									) : (
+										<DataView items={active.input} view={view} />
+									)
+								) : active.status === 'skipped' ? null : active.outputs && Object.keys(active.outputs).length > 1 ? (
+									Object.entries(active.outputs).map(([port, items]) => (
+										<div key={port}>
+											<p className="port-title">
+												Output "{port}": {items.length} item(s)
+											</p>
+											{items.length > 0 && <DataView items={items} view={view} />}
+										</div>
+									))
+								) : active.items.length === 0 ? (
+									<p className="hint">No output items.</p>
+								) : (
+									<DataView items={active.items} view={view} />
+								)}
 							</>
 						)}
 					</div>

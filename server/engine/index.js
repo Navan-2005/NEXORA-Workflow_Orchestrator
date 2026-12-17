@@ -138,6 +138,7 @@ async function executeWorkflow({ nodes, edges }, ctx = {}) {
 		stored: ctx.stored || {},
 		dryRun: ctx.dryRun || false,
 		pins: ctx.pins || {},
+		triggerData: ctx.triggerData,
 	};
 	const definitions = new Map((await getDefinitions(ctx.userId)).map((item) => [item.type, item]));
 	const START_TYPES = new Set(
@@ -294,7 +295,7 @@ async function executeWorkflow({ nodes, edges }, ctx = {}) {
 		const name = node.data?.label || type;
 		const stored = inputs.get(node.id) || [];
 		const incoming = stored.length === 0 && forced.has(node.id) ? [{ json: {} }] : stored;
-		const base = { nodeId: node.id, name };
+		const base = { nodeId: node.id, name, input: incoming };
 		let outputs = {};
 
 		const pin = ctx.depth === 0 && !ctx.isBody ? ctx.pins?.[node.id] : undefined;
@@ -313,7 +314,21 @@ async function executeWorkflow({ nodes, edges }, ctx = {}) {
 			const old = ctx.stored[node.id];
 			outputs = old.outputs;
 			order.push(node.id);
-			results[node.id] = { ...old, ...base, reused: true };
+			results[node.id] = { ...old, ...base, input: old.input ?? [], reused: true };
+		} else if (ctx.triggerData && ctx.depth === 0 && !ctx.isBody && START_TYPES.has(type) && node.id !== ctx.triggerData.nodeId) {
+			// Another trigger started this run, so this trigger does not send data.
+			results[node.id] = { ...base, status: 'skipped', items: [] };
+		} else if (ctx.triggerData && ctx.depth === 0 && !ctx.isBody && node.id === ctx.triggerData.nodeId) {
+			outputs = { main: ctx.triggerData.items };
+			order.push(node.id);
+			results[node.id] = {
+				...base,
+				status: 'success',
+				items: outputs.main,
+				outputs,
+				sig: signature(node),
+				durationMs: 0,
+			};
 		} else if (!START_TYPES.has(type) && incoming.length === 0) {
 			results[node.id] = { ...base, status: 'skipped', items: [] };
 		} else {

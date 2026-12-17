@@ -75,9 +75,16 @@ function compare(operator, left, right) {
 const handlers = {
 	trigger: async () => ({ main: [{ json: {} }] }),
 
+	schedule: async () => ({ main: [{ json: { timestamp: new Date().toISOString() } }] }),
+
 	webhook: async (params) => {
 		const sample = parseJson(params.sampleData, 'Sample data', {});
-		return { main: toItems(sample) };
+		// Same shape as a real request, so expressions like $json.body.email work in editor runs.
+		const shaped = (value) =>
+			value && typeof value === 'object' && !Array.isArray(value) && 'body' in value
+				? value
+				: { method: params.method || 'POST', headers: {}, query: {}, body: value ?? {} };
+		return { main: toItems(Array.isArray(sample) ? sample.map(shaped) : shaped(sample)) };
 	},
 
 	http: async (params, items) => {

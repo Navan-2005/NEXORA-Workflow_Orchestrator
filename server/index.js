@@ -7,6 +7,15 @@ const {init} = require('./db/init');
 
 const app = express();
 app.use(cors());
+
+// Public webhook route. It has its own small body limit and needs no login.
+const hookBody = [
+	express.json({ limit: '1mb' }),
+	express.urlencoded({ extended: false, limit: '1mb' }),
+	express.text({ limit: '1mb' }),
+];
+app.all('/api/hook/:token', hookBody, require('./services/triggerService').handleWebhook);
+
 app.use(express.json({ limit: '5mb' }));
 
 app.get('/healthz', (req, res) => res.json({ status: 'ok' }));
@@ -21,6 +30,7 @@ app.use((err, req, res, next) => {
 
 const port = process.env.PORT || 3000;
 init()
+	.then(() => require('./services/triggerService').start())
 	.then(() => app.listen(port, () => console.log(`Server listening on port ${port}`)))
 	.catch((error) => {
 		console.error('Failed to initialise database', error);
