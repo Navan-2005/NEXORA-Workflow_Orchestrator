@@ -1,7 +1,7 @@
 # Nexora: a workflow automation app
 
 Nexora is a small tool in plain JavaScript. You build a workflow from blocks on a canvas, connect the blocks, and run the workflow.
-n8n inspired it. It does not use n8n code. See "Benefits of Nexora compared with n8n" for the points where it does better.
+See "Benefits of Nexora compared with n8n" for the points where it does better.
 
 - `server/`: Express API with Postgres storage and the run engine.
 - `client/`: React app (Vite) with the canvas editor.
