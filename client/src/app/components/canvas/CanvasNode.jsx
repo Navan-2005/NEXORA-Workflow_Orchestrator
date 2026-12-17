@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { Handle, Position, useUpdateNodeInternals } from '@xyflow/react';
-import { ChevronDown, ChevronRight, Pin, Play } from 'lucide-react';
+import { ChevronDown, ChevronRight, Pin, Play, Plus } from 'lucide-react';
 import { useNodeTypes } from '../../stores/NodeTypesContext.jsx';
 import { iconOf } from '../../lib/nodeMeta.js';
 import { portLabelsOf, portsOf } from '../../lib/ports.js';
@@ -27,6 +27,27 @@ export default function CanvasNode({ id, data, selected }) {
 	useEffect(() => {
 		updateNodeInternals(id);
 	}, [id, portKey, updateNodeInternals]);
+
+	// Only an output without a connection gets the add button.
+	const addButton = (handleId, top) =>
+		data.onAdd &&
+		data.freeOutputs?.includes(handleId ?? '') && (
+			<span className="node-add nodrag nopan" style={top ? { top } : undefined}>
+				<span className="node-add-line" aria-hidden="true" />
+				<button
+					type="button"
+					className="node-add-button"
+					title="Add a block after this output"
+					aria-label={`Add a block after ${data.label}`}
+					onClick={(event) => {
+						event.stopPropagation();
+						data.onAdd(handleId ?? null, event.currentTarget.getBoundingClientRect());
+					}}
+				>
+					<Plus size={14} aria-hidden="true" />
+				</button>
+			</span>
+		);
 
 	return (
 		<div
@@ -95,13 +116,17 @@ export default function CanvasNode({ id, data, selected }) {
 				</button>
 			)}
 			{!multi ? (
-				<Handle type="source" position={Position.Right} />
+				<>
+					<Handle type="source" position={Position.Right} />
+					{addButton(null)}
+				</>
 			) : (
 				outputs.map((output, index) => {
 					const top = `${((index + 1) * 100) / (outputs.length + 1)}%`;
 					return (
 						<span key={output}>
 							<Handle type="source" id={output} position={Position.Right} style={{ top }} />
+							{addButton(output, top)}
 							<span className="handle-label" style={{ top }}>
 								{labels[output] || output}
 							</span>

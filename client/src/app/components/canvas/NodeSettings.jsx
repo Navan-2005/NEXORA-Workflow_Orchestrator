@@ -3,6 +3,8 @@ import { createPortal } from 'react-dom';
 import { useParams } from 'react-router-dom';
 import { ChevronDown, ChevronRight, PanelRightClose, PanelRightOpen, Pin, PinOff, Play, Plus, Trash2, X } from 'lucide-react';
 import PinDataModal from './PinDataModal.jsx';
+import DynamicPicker from './DynamicPicker.jsx';
+import { isFieldReference } from '../../lib/inputs.js';
 import { listCredentials } from '../../api/credentials.js';
 import CredentialModal from '../credentials/CredentialModal.jsx';
 import { getWebhookTest, getWorkflows, listenWebhookTest, stopWebhookTest } from '../../api/workflows.js';
@@ -157,6 +159,7 @@ function KeyValueEditor({ value, onChange, onBlur }) {
 					<input
 						placeholder="value"
 						aria-label={`Value ${index + 1}`}
+						data-expr="true"
 						spellCheck={false}
 						value={row.value}
 						onBlur={onBlur}
@@ -255,23 +258,50 @@ function errorFor(definition, field, value) {
 	return '';
 }
 
-function ParamField({ definition, field, value, error, onChange, onTouch }) {
+function ParamField({ definition, field, value, error, onChange, onTouch, inputSources }) {
 	const showExpression = (field.type === 'text' || field.type === 'textarea') && !NO_EXPRESSION.includes(field.name);
-	const help = (
-		<>
-			{field.description}
-			{showExpression && (
-				<span className="expr-hint">
-					{field.description ? ' ' : ''}Expression: <code>{'{{ $json.field }}'}</code>
-				</span>
-			)}
-		</>
-	);
+	// Mode: Fixed text, Dynamic (one picked field) or Expression (JavaScript in {{ }}). The saved value is the same text in all modes.
+	const [picked, setPicked] = useState(null);
+	const text = String(value ?? '');
+	const hasExpression = /\{\{/.test(text);
+	const reference = isFieldReference(text);
+	let mode = 'fixed';
+	if (showExpression) {
+		if (hasExpression && !reference) mode = 'expression';
+		else if (reference) mode = picked === 'expression' ? 'expression' : 'dynamic';
+		else mode = picked ?? 'fixed';
+	}
+	const expression = mode === 'expression';
+	const help = field.description;
 	const label = REQUIRED_FIELDS[definition.type]?.includes(field.name) ? `${field.label} *` : field.label;
+	const inputClass = expression ? 'mono-input expr-input' : NO_EXPRESSION.includes(field.name) ? 'mono-input' : undefined;
+	const placeholder = expression && !value ? '{{ $json.field }}' : field.placeholder;
+	// Switching away from a picked field or a plain text clears the value, so no hidden text stays behind.
+	const choose = (next) => {
+		if (next === mode) return;
+		if (next === 'fixed' && mode === 'dynamic') onChange('');
+		if (next === 'dynamic' && mode === 'fixed' && text) onChange('');
+		setPicked(next);
+	};
+	const toggle = showExpression && (
+		<span className="expr-toggle" role="group" aria-label={`${field.label} mode`}>
+			<button type="button" aria-pressed={mode === 'fixed'} disabled={mode === 'expression' && hasExpression} title={mode === 'expression' && hasExpression ? 'Remove the {{ }} parts to make this value fixed' : undefined} onClick={() => choose('fixed')}>
+				Fixed
+			</button>
+			<button type="button" aria-pressed={mode === 'dynamic'} disabled={mode === 'expression' && hasExpression && !reference} title={mode === 'expression' && hasExpression && !reference ? 'This value has an expression. Remove it to pick a field.' : undefined} onClick={() => choose('dynamic')}>
+				Dynamic
+			</button>
+			<button type="button" aria-pressed={mode === 'expression'} onClick={() => choose('expression')}>
+				Expression
+			</button>
+		</span>
+	);
 
 	return (
-		<Field label={label} help={field.description || showExpression ? help : undefined} error={error}>
-			{field.type === 'select' ? (
+		<Field label={label} help={help || undefined} error={error} action={toggle || undefined}>
+			{mode === 'dynamic' ? (
+				<DynamicPicker value={text} sources={inputSources} onPick={onChange} onClear={() => onChange('')} />
+			) : field.type === 'select' ? (
 				<select value={value} onBlur={onTouch} onChange={(e) => onChange(e.target.value)}>
 					{field.options.map((option) => (
 						<option key={option}>{option}</option>
@@ -279,7 +309,8 @@ function ParamField({ definition, field, value, error, onChange, onTouch }) {
 				</select>
 			) : field.type === 'textarea' ? (
 				<textarea
-					className={NO_EXPRESSION.includes(field.name) ? 'mono-input' : undefined}
+					className={inputClass}
+					data-expr={showExpression ? 'true' : undefined}
 					rows={field.rows || 6}
 					spellCheck={false}
 					value={value}
@@ -288,9 +319,11 @@ function ParamField({ definition, field, value, error, onChange, onTouch }) {
 				/>
 			) : field.type === 'text' ? (
 				<input
+					className={inputClass}
+					data-expr={showExpression ? 'true' : undefined}
 					spellCheck={false}
 					value={value}
-					placeholder={field.placeholder}
+					placeholder={placeholder}
 					onBlur={onTouch}
 					onChange={(e) => onChange(e.target.value)}
 				/>
@@ -308,7 +341,7 @@ function ParamField({ definition, field, value, error, onChange, onTouch }) {
 }
 
 // The fields of one node. It remounts for each node, so the "touched" state starts empty.
-function NodeFields({ node, definition, onChange }) {
+function NodeFields({ node, definition, onChange, inputSources }) {
 	const [touched, setTouched] = useState({});
 	const [optionsOpen, setOptionsOpen] = useState(false);
 	const [errorsOpen, setErrorsOpen] = useState(false);
@@ -331,6 +364,7 @@ function NodeFields({ node, definition, onChange }) {
 				field={field}
 				value={params[field.name]}
 				error={error}
+				inputSources={inputSources}
 				onChange={(value) => setParam(field.name, value)}
 				onTouch={() => touch(field.name)}
 			/>
@@ -542,7 +576,7 @@ function WebhookUrl({ node, trigger, tools, onChange }) {
 	);
 }
 
-export default function NodeSettings({ node, onChange, onDelete, onClose, onRunFrom, pin, onPin, onUnpin, trigger, webhookTools }) {
+export default function NodeSettings({ node, onChange, onDelete, onClose, onRunFrom, pin, onPin, onUnpin, trigger, webhookTools, inputSources = [] }) {
 	const { getNodeType } = useNodeTypes();
 	const [pinOpen, setPinOpen] = useState(false);
 	const [width, setWidth] = useState(340);
@@ -614,7 +648,7 @@ export default function NodeSettings({ node, onChange, onDelete, onClose, onRunF
 			<div className="ns-body">
 				{!node && <p className="hint">Select a node to edit its settings.</p>}
 				{node && !definition && <p className="error">Unknown node type "{node.data.nodeType}".</p>}
-				{node && definition && <NodeFields key={node.id} node={node} definition={definition} onChange={onChange} />}
+				{node && definition && <NodeFields key={node.id} node={node} definition={definition} onChange={onChange} inputSources={inputSources} />}
 				{node && definition?.type === 'webhook' && <WebhookUrl key={node.id} node={node} trigger={trigger} tools={webhookTools} onChange={onChange} />}
 				{node && definition && pin !== undefined && (
 					<div className="pin-box">

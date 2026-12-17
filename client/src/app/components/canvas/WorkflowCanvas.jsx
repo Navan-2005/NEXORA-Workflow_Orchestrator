@@ -15,11 +15,13 @@ import { getWorkflow } from '../../api/workflows.js';
 import CanvasNode from './CanvasNode.jsx';
 import SubFrame from './SubFrame.jsx';
 import NodePanel from './NodePanel.jsx';
+import AddPopup from './AddPopup.jsx';
 import NodeSettings from './NodeSettings.jsx';
 import ExecutionPanel from './ExecutionPanel.jsx';
 import { useNodeTypes } from '../../stores/NodeTypesContext.jsx';
 import { useFeedback } from '../ui/Feedback.jsx';
-import { FALLBACK, rulesOf } from '../../lib/ports.js';
+import { FALLBACK, portsOf, rulesOf } from '../../lib/ports.js';
+import { inputSourcesOf } from '../../lib/inputs.js';
 
 const nodeTypes = { custom: CanvasNode, frame: SubFrame };
 
@@ -87,6 +89,8 @@ function Canvas({ initialNodes, initialEdges, graphRef, execution, running = fal
 	const [nodes, setNodes, onNodesChange] = useNodesState(initialNodes);
 	const [edges, setEdges, onEdgesChange] = useEdgesState(initialEdges);
 	const [notice, setNotice] = useState('');
+	// The open add popup: the source block and output, the screen position, and the drop point if any.
+	const [adder, setAdder] = useState(null);
 	const { screenToFlowPosition } = useReactFlow();
 	const counter = useRef(initialNodes.length);
 	const nodesRef = useRef(nodes);
@@ -239,13 +243,27 @@ function Canvas({ initialNodes, initialEdges, graphRef, execution, running = fal
 			if (!running && execution?.results[node.id]?.reused) data.reused = true;
 			if (pins?.[node.id]) data.pinned = true;
 			if (onRunFrom && !running) data.onRunFrom = () => onRunFrom(node.id);
+			if (!running) {
+				const used = new Set(edges.filter((edge) => edge.source === node.id).map((edge) => edge.sourceHandle ?? ''));
+				const definition = getNodeType(node.data?.nodeType);
+				const outputs = portsOf(definition, { ...definition?.params, ...node.data?.params });
+				const keys = outputs.length > 1 ? outputs : [''];
+				data.freeOutputs = keys.filter((key) => !used.has(key));
+				data.onAdd = (handleId, rect) =>
+					setAdder({ source: node.id, handle: handleId, x: rect.right + 8, y: rect.top });
+			}
 			if (node.data?.nodeType === 'subworkflow') {
 				data.expanded = byId.has(`frame:${node.id}`);
 				data.onToggleExpand = () => (data.expanded ? collapse(node.id) : expand(node.id));
 			}
 			return { ...node, data };
 		});
-	}, [nodes, execution, running, expand, collapse, onRunFrom, pins]);
+	}, [nodes, edges, execution, running, expand, collapse, onRunFrom, pins, getNodeType]);
+
+	const inputSources = useMemo(
+		() => (selectedNode ? inputSourcesOf(selectedNode.id, nodes, edges, execution, pins) : []),
+		[selectedNode, nodes, edges, execution, pins],
+	);
 
 	// A new block goes into an expanded copy when it is dropped inside the frame or when a block of that copy is selected.
 	const createNode = useCallback(
@@ -368,6 +386,49 @@ function Canvas({ initialNodes, initialEdges, graphRef, execution, running = fal
 			selectedNode?.data?.subOf,
 		);
 
+	// The new block goes to the right of its source, or to the drop point. It moves down while the spot is taken.
+	const addAfter = (item) => {
+		const { source, handle, point } = adder;
+		setAdder(null);
+		const from = nodesRef.current.find((node) => node.id === source);
+		if (!from) return;
+		counter.current += 1;
+		const id = `node_${Date.now()}_${counter.current}`;
+		const taken = nodesRef.current.filter((node) => !node.parentId && !node.data?.isFrame);
+		const position = point ? { ...point } : { x: from.position.x + NODE_WIDTH + 70, y: from.position.y };
+		while (
+			taken.some(
+				(node) =>
+					Math.abs(node.position.x - position.x) < NODE_WIDTH && Math.abs(node.position.y - position.y) < NODE_HEIGHT + 10,
+			)
+		) {
+			position.y += NODE_HEIGHT + 30;
+		}
+		const data = { label: item.label, nodeType: item.type, params: { ...item.params } };
+		setNodes((all) =>
+			all
+				.map((node) => (node.selected ? { ...node, selected: false } : node))
+				.concat({ id, type: 'custom', position, selected: true, data }),
+		);
+		setEdges((all) =>
+			addEdge({ id: `e_${source}_${handle ?? 'out'}_${id}`, source, sourceHandle: handle, target: id }, all),
+		);
+	};
+
+	// A connection that is dropped on empty canvas opens the same popup.
+	const onConnectEnd = (event, state) => {
+		if (state.isValid || state.fromHandle?.type !== 'source') return;
+		const from = nodesRef.current.find((node) => node.id === state.fromNode?.id);
+		if (!from || from.data?.subOf || running) return;
+		const used = edgesRef.current.some(
+			(edge) => edge.source === from.id && (edge.sourceHandle ?? null) === (state.fromHandle.id ?? null),
+		);
+		if (used) return;
+		const pointer = event.changedTouches?.[0] ?? event;
+		const point = screenToFlowPosition({ x: pointer.clientX, y: pointer.clientY });
+		setAdder({ source: from.id, handle: state.fromHandle.id ?? null, point, x: pointer.clientX, y: pointer.clientY });
+	};
+
 	const deleteNode = (id) => {
 		setNodes((current) => current.filter((node) => node.id !== id));
 		setEdges((current) => current.filter((edge) => edge.source !== id && edge.target !== id));
@@ -387,6 +448,7 @@ function Canvas({ initialNodes, initialEdges, graphRef, execution, running = fal
 						onNodesChange={onNodesChange}
 						onEdgesChange={onEdgesChange}
 						onConnect={onConnect}
+						onConnectEnd={onConnectEnd}
 						deleteKeyCode={['Backspace', 'Delete']}
 						colorMode="dark"
 						fitView
@@ -412,9 +474,11 @@ function Canvas({ initialNodes, initialEdges, graphRef, execution, running = fal
 					onUnpin={onUnpin}
 					trigger={selectedNode ? triggers.find((item) => item.nodeId === selectedNode.id) : undefined}
 					webhookTools={webhookTools}
+					inputSources={inputSources}
 				/>
 			</div>
 			<ExecutionPanel execution={execution} selectedNodeId={selectedNode?.id} pins={pins} onPin={onPin} onUnpin={onUnpin} />
+			{adder && <AddPopup x={adder.x} y={adder.y} onPick={addAfter} onClose={() => setAdder(null)} />}
 		</div>
 	);
 }

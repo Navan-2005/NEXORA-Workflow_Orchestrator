@@ -1,7 +1,7 @@
 import { Children, cloneElement, isValidElement, useId } from 'react';
 
 // A label, one control, help text and error text. A native control gets its id and aria links here.
-export default function Field({ label, help, error, children, className = '' }) {
+export default function Field({ label, help, error, action, children, className = '' }) {
 	const id = useId();
 	const helpId = `${id}-help`;
 	const errorId = `${id}-error`;
@@ -18,10 +18,15 @@ export default function Field({ label, help, error, children, className = '' }) 
 
 	return (
 		<div className={`field ${error ? 'has-error' : ''} ${className}`}>
-			{label && (
-				<label className="field-label" htmlFor={native ? child.props.id || id : undefined}>
-					{label}
-				</label>
+			{(label || action) && (
+				<div className="field-head">
+					{label && (
+						<label className="field-label" htmlFor={native ? child.props.id || id : undefined}>
+							{label}
+						</label>
+					)}
+					{action}
+				</div>
 			)}
 			{control}
 			{help && (

@@ -165,6 +165,12 @@ Values in settings can use `{{ $json.field }}` to read data from the item.
 - Limits: 100 blocks in a workflow, 300 block runs in total for one run, 1 second for custom block code, and 10 seconds by default for an HTTP call.
 - The run panel shows the status, the items and the time of each block. Nested blocks (sub-workflow and loop rounds) show below their parent.
 
+## Adding blocks from a block
+
+- Hover or select a block. A **+** button shows to the right of each output that has no connection. Click it, search, and pick a block. The new block is added to the right, connected to that output, and selected.
+- You can also drag a connection from an output and drop it on empty canvas. The same search opens, and the block is added at the drop point.
+- Trigger blocks are not listed, because they have no input. The + button is hidden while a run is active and for blocks inside an expanded Workflow block copy.
+
 ## The Blocks tab
 
 Open **Blocks** in the top bar to manage block types. All users share the blocks.
@@ -238,6 +244,9 @@ The blocks on `loop` run once for each round. The output of the last block of a 
 - **Import** (Workflows page) creates a new inactive workflow from a file (up to 100 blocks). The server keeps only the known fields and checks the connections. A file with a block type that you do not have (for example a custom block from another account) is rejected, and the message lists the types. Select the credentials again after you import.
 
 ## Expressions
+
+- **Dynamic fields:** the field list uses the stored output of the last run, pinned data, or the sample data of a Webhook block. If more than one block comes before this block, the fields of every earlier block are listed, and data from them is written as `{{ $('Block name').json.field }}`. Paths are written for you, for example `{{ $json.user.emails[0] }}` or `{{ $json["first name"] }}`.
+- **Fixed / Dynamic / Expression:** each text field has a three-way switch. **Dynamic** shows a list of the previous blocks and their output fields. Pick one field, and the field gets that value. The value is saved as a `{{ }}` expression, so workflows work the same as before. Dynamic replaces the whole value. Use **Expression** for mixed text. If you leave Dynamic, the picked field is cleared. A field that has a longer `{{ }}` expression is an expression field (monospace, marked on the left). To switch it back to Fixed, remove the `{{ }}` parts first. A block that has no data yet must run, or have a pinned output, before its fields show.
 
 Put JavaScript between `{{` and `}}` in a block field. A field that has only one expression keeps the type of the result (number, object, and so on).
 
